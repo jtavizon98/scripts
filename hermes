@@ -6,7 +6,7 @@ import subprocess
 known_hosts = {
     "project": {
         "tools_root": "/path/to/analysis/",
-        "datadir": "/private-storage/mds/data/project/hadron/2012/mDST/filtered/",
+        "datadir": "/path/to/input/",
         "home": "/path/to/home/",
         "data_root": "/path/to/data/",
         "tmp": "/path/to/tmp/",
@@ -103,7 +103,7 @@ def main():
         if args.directory is not None:
             remote_path = known_hosts[args.host_alias][args.directory]
         else:
-            directory = os.path.basename(args.local_path)
+            directory = os.path.basename(args.local_path.rstrip("/"))
             remote_path = known_hosts[args.host_alias][directory]
     else:
         remote_path = args.remote_path
