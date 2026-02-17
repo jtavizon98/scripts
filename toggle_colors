@@ -1,7 +1,11 @@
-#!/bin/python3
+#!/usr/bin/env python3
 
 import os
 import re
+import sys
+
+sys.path.insert(0, "$HOME/.scripts")
+from notifylib import notify_send
 
 alacritty_light_to_dark = [
     (
@@ -61,6 +65,20 @@ nvim_dark_to_light = [
     )
 ]
 
+hyprlock_light_to_dark = [
+    (
+        r'source = \$HOME/\.config/hypr/latte\.conf',
+        r'source = $HOME/.config/hypr/macchiato.conf',
+    )
+]
+
+hyprlock_dark_to_light = [
+    (
+        r'source = \$HOME/\.config/hypr/macchiato\.conf',
+        r'source = $HOME/.config/hypr/latte.conf',
+    )
+]
+
 
 config_file_path = "~/.config"
 alacritty_file_path = os.path.join(config_file_path, "alacritty/alacritty.toml")
@@ -68,6 +86,16 @@ rofi_file_path = os.path.join(config_file_path, "rofi/config.rasi")
 nvim_file_path = os.path.join(
     config_file_path, "nvim/lua/jtavizon/plugins/colorscheme.lua"
 )
+hyprlock_file_path = os.path.join(config_file_path, "hypr/hyprlock.conf")
+
+
+def notify_theme(theme):
+    icon = "weather-clear" if "Light" in theme else "weather-clear-night"
+    notify_send("toggle-colors", theme, icon=icon)
+
+
+def notify_error(message):
+    notify_send("toggle-colors", message, icon="dialog-error", urgency="critical")
 
 
 def edit_template_file(file_path, edits_list: list, encoding="utf-8"):
@@ -80,35 +108,41 @@ def edit_template_file(file_path, edits_list: list, encoding="utf-8"):
 
 
 def main():
-    alacritty_absolute_path = os.path.expanduser(alacritty_file_path)
-    with open(alacritty_absolute_path, "r", encoding="utf-8") as config_file:
-        content = config_file.read()
+    try:
+        alacritty_absolute_path = os.path.expanduser(alacritty_file_path)
+        with open(alacritty_absolute_path, "r", encoding="utf-8") as config_file:
+            content = config_file.read()
 
-    light_to_dark_found = re.search(alacritty_light_to_dark[0][0], content)
+        light_to_dark_found = re.search(alacritty_light_to_dark[0][0], content)
 
-    file_paths = [
-        alacritty_absolute_path,
-        os.path.expanduser(rofi_file_path),
-        os.path.expanduser(nvim_file_path),
-    ]
+        file_paths = [
+            alacritty_absolute_path,
+            os.path.expanduser(rofi_file_path),
+            os.path.expanduser(nvim_file_path),
+            os.path.expanduser(hyprlock_file_path),
+        ]
 
-    edit_contents = []
-    if light_to_dark_found:
-        edits = [alacritty_light_to_dark, rofi_light_to_dark, nvim_light_to_dark]
-        for edit, file_path in zip(edits, file_paths):
-            edit_contents.append(edit_template_file(file_path, edit))
-        theme = "Catppuccin-Macchiato-Standard-Pink-Dark"
-    else:
-        edits = [alacritty_dark_to_light, rofi_dark_to_light, nvim_dark_to_light]
-        for edit, file_path in zip(edits, file_paths):
-            edit_contents.append(edit_template_file(file_path, edit))
-        theme = "Catppuccin-Latte-Standard-Pink-Light"
+        edit_contents = []
+        if light_to_dark_found:
+            edits = [alacritty_light_to_dark, rofi_light_to_dark, nvim_light_to_dark, hyprlock_light_to_dark]
+            for edit, file_path in zip(edits, file_paths):
+                edit_contents.append(edit_template_file(file_path, edit))
+            theme = "Catppuccin-Macchiato-Standard-Pink-Dark"
+        else:
+            edits = [alacritty_dark_to_light, rofi_dark_to_light, nvim_dark_to_light, hyprlock_dark_to_light]
+            for edit, file_path in zip(edits, file_paths):
+                edit_contents.append(edit_template_file(file_path, edit))
+            theme = "Catppuccin-Latte-Standard-Pink-Light"
 
-    for edited_content, file_path in zip(edit_contents, file_paths):
-        with open(os.path.expanduser(file_path), "w", encoding="utf-8") as config_file:
-            config_file.write(edited_content)
-    os.environ["GTK_THEME"] = theme
-    print(theme)
+        for edited_content, file_path in zip(edit_contents, file_paths):
+            with open(os.path.expanduser(file_path), "w", encoding="utf-8") as config_file:
+                config_file.write(edited_content)
+        os.environ["GTK_THEME"] = theme
+        notify_theme(theme)
+
+    except Exception as e:
+        notify_error(f"Theme toggle failed: {e}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -1,30 +1,43 @@
 #!/usr/bin/env python3
 import argparse
 import subprocess
+import sys
 
-DIFF = 5  # Default brightness step size
+sys.path.insert(0, "$HOME/.scripts")
+from notifylib import notify_send
+
+DIFF = 5
+
+
+def notify_error(message):
+    notify_send("pylight", message, icon="dialog-error", urgency="critical")
 
 
 def get_brightness():
-    """Get current screen brightness percentage"""
     result = subprocess.run(
-        "xbacklight -get",
-        shell=True,
+        ["xbacklight", "-get"],
         capture_output=True,
         text=True,
-        check=True,
     )
+    if result.returncode != 0:
+        raise RuntimeError("xbacklight not available (X11 only)")
+    return int(float(result.stdout.strip()))
 
-    return int(float(result.stdout.strip()))  # Handle decimal values
+
+def set_brightness(level):
+    subprocess.run(["xbacklight", "-set", str(level)], check=False)
+
+
+def inc_brightness(amount):
+    subprocess.run(["xbacklight", "-inc", str(amount)], check=False)
+
+
+def dec_brightness(amount):
+    subprocess.run(["xbacklight", "-dec", str(amount)], check=False)
 
 
 def notify_brightness(level):
-    """Show desktop notification with brightness level"""
-    subprocess.run(
-        f"notify-send -a pylight -u low -r 9994 "
-        f'-h int:value:{level} "󰃟  Brightness: {level}%" -t 2000',
-        shell=True,
-    )
+    notify_send("pylight", f"󰃟  Brightness: {level}%", value=level)
 
 
 def main():
@@ -45,33 +58,37 @@ def main():
 
     args = parser.parse_args()
 
-    if args.inc:
-        # Handle increase
-        subprocess.run(f"xbacklight -inc {DIFF}", shell=True)
-        new_level = get_brightness()
-        if new_level > 100:
-            subprocess.run("xbacklight -set 100", shell=True)
-            new_level = 100
-        notify_brightness(new_level)
+    try:
+        if args.inc:
+            inc_brightness(DIFF)
+            new_level = get_brightness()
+            if new_level > 100:
+                set_brightness(100)
+                new_level = 100
+            notify_brightness(new_level)
 
-    elif args.dec:
-        # Handle decrease with special thresholds
-        current = get_brightness()
-        if current <= DIFF:
-            subprocess.run(f"xbacklight -set {DIFF}", shell=True)
-        else:
-            subprocess.run(f"xbacklight -dec {DIFF}", shell=True)
+        elif args.dec:
+            current = get_brightness()
+            if current <= DIFF:
+                set_brightness(DIFF)
+            else:
+                dec_brightness(DIFF)
 
-        new_level = get_brightness()
-        # Special case: Show 0% when below threshold but keep actual level
-        new_level = 0 if new_level < DIFF else new_level
-        notify_brightness(new_level)
+            new_level = get_brightness()
+            new_level = 0 if new_level < DIFF else new_level
+            notify_brightness(new_level)
 
-    elif args.set is not None:
-        # Handle direct set with validation
-        level = max(0, min(args.set, 100))
-        subprocess.run(f"xbacklight -set {level}", shell=True)
-        notify_brightness(level)
+        elif args.set is not None:
+            level = max(0, min(args.set, 100))
+            set_brightness(level)
+            notify_brightness(level)
+
+    except RuntimeError as e:
+        notify_error(str(e))
+        sys.exit(1)
+    except Exception as e:
+        notify_error(f"Brightness control failed: {e}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

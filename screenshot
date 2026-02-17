@@ -1,2 +1,5 @@
 #!/bin/bash
-grim -g "$(slurp)" - | swappy -f -
+result=$(grim -g "$(slurp)" - | swappy -f - 2>&1)
+if [ $? -ne 0 ]; then
+    python3 -c "import sys; sys.path.insert(0, '$HOME/.scripts'); from notifylib import notify_send; notify_send('screenshot', 'Screenshot failed', icon='dialog-error', urgency='critical')"
+fi
