@@ -339,14 +339,6 @@ def main():
 
     print("\n========================= Rune ===============================\n")
 
-    # except Exception as e:
-    #     print("Error:", e)
-
-    # finally:
-    #     sys.exit()
-
-=======
-
     create_symlink(args.user_event_file)
     compiled = recompile_processor(processor_dir)
 

@@ -1,7 +1,7 @@
-from logging import ERROR
+from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
-from uncertainties.core import sqrt
+
 
 def studentFuncError(array, weights=None, sigma=1):
     """
@@ -15,7 +15,7 @@ def studentFuncError(array, weights=None, sigma=1):
         (235.8, 19.21, 9.22, 6.62, 5.51, 4.53, 4.09, 3.45, 3.28, 3.16, 3.08, 3.04)
     ]
 
-    weights_flag = type(weights) != type(None)
+    weights_flag = weights is not None
 
     if isinstance(array, pd.Series):
         array.to_numpy()
@@ -61,8 +61,7 @@ def roundToSigFigs(x, sigfigs):
     """
     # Based on the work of: Sean Lake Copyright (c) 2019, BSD 3-Clause License
 
-    if not ( type(sigfigs) is int or type(sigfigs) is long or
-             isinstance(sigfigs, np.integer) ):
+    if not (isinstance(sigfigs, int) or isinstance(sigfigs, np.integer)):
         raise TypeError("roundToSigFigs: sigfigs must be an integer." )
 
     if sigfigs <= 0:
@@ -122,7 +121,7 @@ def lengthStdev(length, ruler=False, calipers=False):
     a = 0.1/10**3
     b = 0.1/10**3
     if ruler and calipers:
-        raise ERROR("Only one of ruler or calipers can be True")
+        raise ValueError("Only one of ruler or calipers can be True")
     elif ruler:
         a = 0.3/10**3
         b = 0.2/10**3
@@ -152,7 +151,7 @@ def lengthStdev(length, ruler=False, calipers=False):
 
 if __name__ == "__main__":
     __N = 10
-    __l = [i for i in range(N)]
+    __l = [i for i in range(__N)]
     print(f"l: {__l}")
     print(studentFuncError(__l))
     __df = pd.DataFrame([__l for i in range(__N)])
