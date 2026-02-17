@@ -1,25 +1,116 @@
-#!/bin/python3
+#!/usr/bin/env python3
 import argparse
 import glob
 import os
 import subprocess
+import sys
 import tempfile
 
+import fitz
 from pptx import Presentation
+from pptx.util import Pt
 
 ppi_resolution = 300
 
 
+def eprint(*args, **kwargs):
+    """Prints to stderr."""
+    print(*args, file=sys.stderr, **kwargs)
+
+
+def get_pdf_page_dimensions_points(pdf_path):
+    """Gets the dimensions of the first page of a PDF in points."""
+    try:
+        doc = fitz.open(pdf_path)
+        if not doc.page_count > 0:
+            eprint(f"Error: PDF '{pdf_path}' has no pages.")
+            return None, None
+        page = doc[0]
+        rect = page.rect
+        width_pt = rect.width
+        height_pt = rect.height
+        doc.close()
+
+        if width_pt <= 0 or height_pt <= 0:
+            eprint(
+                f"Error: PDF page dimensions from '{pdf_path}' are invalid ({width_pt}pt x {height_pt}pt)."
+            )
+            return None, None
+        return width_pt, height_pt
+    except Exception as e:
+        eprint(f"Error reading PDF dimensions from '{pdf_path}': {e}")
+        return None, None
+
+
 def pdf_to_pptx(pdf_path, pptx_path):
-    # Create presentation object
+    pdf_page_width_pt, pdf_page_height_pt = get_pdf_page_dimensions_points(pdf_path)
+
     prs = Presentation()
-    slide_width = prs.slide_width
-    slide_height = prs.slide_height
+    initial_slide_width = prs.slide_width
+    initial_slide_height = prs.slide_height
+
+    custom_dimensions_applied = False
+
+    if pdf_page_width_pt is not None and pdf_page_height_pt is not None:
+        target_width_emu = Pt(pdf_page_width_pt)
+        target_height_emu = Pt(pdf_page_height_pt)
+
+        MIN_DIM_EMU = Pt(72 * 1)
+        MAX_DIM_EMU = Pt(72 * 56)
+
+        final_width_emu = target_width_emu
+        final_height_emu = target_height_emu
+
+        if target_width_emu < MIN_DIM_EMU or target_height_emu < MIN_DIM_EMU:
+            eprint(
+                f"Warning: PDF dimensions ({pdf_page_width_pt:.2f}pt x {pdf_page_height_pt:.2f}pt) "
+                f"are too small (resulting slide size < 1 inch)."
+            )
+            eprint("Falling back to default slide dimensions.")
+        else:
+            scale_factor = 1.0
+            if target_width_emu > MAX_DIM_EMU:
+                scale_factor = min(scale_factor, MAX_DIM_EMU / target_width_emu)
+            if target_height_emu > MAX_DIM_EMU:
+                scale_factor = min(scale_factor, MAX_DIM_EMU / target_height_emu)
+
+            if scale_factor < 1.0:
+                eprint(
+                    f"Warning: PDF dimensions ({pdf_page_width_pt:.2f}pt x {pdf_page_height_pt:.2f}pt) "
+                    f"exceed PowerPoint's 56-inch limit. Scaling down to fit, preserving aspect ratio."
+                )
+                final_width_emu = int(target_width_emu * scale_factor)
+                final_height_emu = int(target_height_emu * scale_factor)
+                final_width_emu = max(final_width_emu, MIN_DIM_EMU)
+                final_height_emu = max(final_height_emu, MIN_DIM_EMU)
+
+            try:
+                prs.slide_width = final_width_emu
+                prs.slide_height = final_height_emu
+                custom_dimensions_applied = True
+            except Exception as e:
+                eprint(
+                    f"Error applying custom dimensions: {e}. Falling back to default."
+                )
+                prs.slide_width = initial_slide_width
+                prs.slide_height = initial_slide_height
+                custom_dimensions_applied = False
+
+    if not custom_dimensions_applied:
+        if pdf_page_width_pt is None or pdf_page_height_pt is None:
+            eprint("Warning: Could not determine PDF page dimensions.")
+        # This message also appears if dimensions were too small or an error occurred.
+        eprint(
+            f'Warning: Using default PowerPoint slide dimensions: {initial_slide_width / 914400:.2f}"W x {initial_slide_height / 914400:.2f}"H. '
+            "PDF aspect ratio may not be preserved in slide shape if it differs from default."
+        )
+
+    current_slide_width_for_images = prs.slide_width
+    current_slide_height_for_images = prs.slide_height
 
     with tempfile.TemporaryDirectory() as temp_dir:
-        # Convert PDF to PNGs using pdftocairo
         try:
-            subprocess.run(
+            process = subprocess.run(
                 [
                     "pdftocairo",
                     "-png",
@@ -29,34 +120,60 @@ def pdf_to_pptx(pdf_path, pptx_path):
                     pdf_path,
                     os.path.join(temp_dir, "slide"),
                 ],
-                check=True,
+                check=False,  # Check manually to control output
                 capture_output=True,
+                text=True,  # Decode stdout/stderr as text
             )
-        except subprocess.CalledProcessError as e:
-            print("Error converting PDF to images:")
-            print(e.stderr.decode())
+            if process.returncode != 0:
+                eprint("Error converting PDF to images using pdftocairo:")
+                if process.stdout:
+                    eprint("pdftocairo stdout:")
+                    eprint(process.stdout)
+                if process.stderr:
+                    eprint("pdftocairo stderr:")
+                    eprint(process.stderr)
+                return
+        except FileNotFoundError:
+            eprint(
+                "Error: pdftocairo command not found. Please ensure it is installed and in your PATH."
+            )
+            return
+        except Exception as e:
+            eprint(f"An unexpected error occurred during pdftocairo execution: {e}")
             return
 
-        # Collect and sort generated images numerically
         slide_files = glob.glob(os.path.join(temp_dir, "slide-*.png"))
+        if not slide_files:
+            eprint(f"Error: No images were generated from the PDF '{pdf_path}'.")
+            # eprint(f"Contents of temp_dir ({temp_dir}): {os.listdir(temp_dir)}") # Potentially verbose
+            return
+
         slide_files.sort(
             key=lambda x: int(os.path.splitext(os.path.basename(x))[0].split("-")[1])
         )
 
-        # Create slides from images
         for img_path in slide_files:
             blank_slide_layout = prs.slide_layouts[6]
             slide = prs.slides.add_slide(blank_slide_layout)
             slide.shapes.add_picture(
-                img_path, 0, 0, width=slide_width, height=slide_height
+                img_path,
+                0,
+                0,
+                width=current_slide_width_for_images,
+                height=current_slide_height_for_images,
             )
 
-    prs.save(pptx_path)
+    try:
+        prs.save(pptx_path)
+    except Exception as e:
+        eprint(f"Error saving presentation to '{pptx_path}': {e}")
+        return
+    # If we reach here, it's a success, so no print.
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Convert PDF to PowerPoint using pdftocairo"
+        description="Convert PDF to PowerPoint, matching slide proportions to PDF page proportions. Silent on success."
     )
     parser.add_argument("-i", "--input_pdf", required=True, help="Input PDF file path")
     parser.add_argument("-o", "--output_pptx", help="Output PPTX file path")

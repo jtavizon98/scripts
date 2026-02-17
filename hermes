@@ -1,4 +1,5 @@
-#!/bin/python3
+#!/usr/bin/env python3
+
 import argparse
 import os
 import subprocess
@@ -19,7 +20,7 @@ known_hosts = {
 def send_file(local_path, remote_path, host_alias):
     try:
         subprocess.run(["scp", local_path, f"{host_alias}:{remote_path}"], check=True)
-        print(f"Succesfull transfer: '{local_path}' -> '{host_alias}:{remote_path}'")
+        print(f"Successful transfer: '{local_path}' -> '{host_alias}:{remote_path}'")
     except subprocess.CalledProcessError as e:
         print(f"Error: {e}")
 
@@ -27,7 +28,7 @@ def send_file(local_path, remote_path, host_alias):
 def get_file(remote_path, local_path, host_alias):
     try:
         subprocess.run(["scp", f"{host_alias}:{remote_path}", local_path], check=True)
-        print(f"Succesfull transfer: '{host_alias}:{remote_path}' -> '{local_path}'")
+        print(f"Successful transfer: '{host_alias}:{remote_path}' -> '{local_path}'")
     except subprocess.CalledProcessError as e:
         print(f"Error: {e}")
 
@@ -35,7 +36,6 @@ def get_file(remote_path, local_path, host_alias):
 def mount_sshfs(remote_path, local_path, host_alias):
     try:
         subprocess.run(["sshfs", f"{host_alias}:{remote_path}", local_path], check=True)
-        print(f"Mounted '{host_alias}:{remote_path}' to '{local_path}' successfully.")
     except subprocess.CalledProcessError as e:
         print(f"Error: {e}")
 

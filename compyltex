@@ -1,9 +1,9 @@
-#!/usr/bin/python
+#!/usr/bin/env python3
 
 import argparse
-import subprocess
-import re
 import os
+import re
+import subprocess
 import traceback
 
 
@@ -22,6 +22,9 @@ def main():
     parser.add_argument("file", help="Path to the .tex file to compile")
     parser.add_argument(
         "-l", "--lua", action="store_true", help="Use lualatex instead of pdflatex"
+    )
+    parser.add_argument(
+        "-nb", "--nobib", action="store_true", help="Don't run biber command"
     )
 
     args = parser.parse_args()
@@ -53,7 +56,10 @@ def main():
         run_command(
             [latex_engine, "-shell-escape", "-interaction=nonstopmode", tex_filename]
         )
-        run_command(["biber", "-nolog", base_filename])
+
+        if not args.nobib:
+            run_command(["biber", "-nolog", base_filename])
+
         run_command(
             [latex_engine, "-shell-escape", "-interaction=nonstopmode", tex_filename]
         )
