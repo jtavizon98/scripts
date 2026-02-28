@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/spotify-notify"
+mkdir -p "$CACHE_DIR"
+
+ART_FILE="$CACHE_DIR/album_art.png"
+LAST_TRACK=""
+
+send_notification() {
+    dunstify -i "$ART_FILE" "$1" "$2" -t 3000
+}
+
+while true; do
+    playerctl --follow metadata --format '{{title}}|{{artist}}|{{mpris:artUrl}}' 2>/dev/null | while read -r line; do
+        title="${line%%|*}"
+        rest="${line#*|}"
+        artist="${rest%%|*}"
+        art_url="${rest#*|}"
+
+        if [ "$title" = "$LAST_TRACK" ]; then
+            continue
+        fi
+        LAST_TRACK="$title"
+
+        if [ -n "$art_url" ]; then
+            curl -s -o "$ART_FILE" "$art_url" 2>/dev/null
+        fi
+
+        send_notification "$title" "$artist"
+    done
+    sleep 2
+done
