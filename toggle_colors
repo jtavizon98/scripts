@@ -2,6 +2,7 @@
 
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, "$HOME/.scripts")
@@ -67,16 +68,54 @@ nvim_dark_to_light = [
 
 hyprlock_light_to_dark = [
     (
-        r'source = \$HOME/\.config/hypr/latte\.conf',
-        r'source = $HOME/.config/hypr/macchiato.conf',
+        r"source = \$HOME/\.config/hypr/frappe\.conf",
+        r"source = $HOME/.config/hypr/macchiato.conf",
     )
 ]
 
 hyprlock_dark_to_light = [
     (
-        r'source = \$HOME/\.config/hypr/macchiato\.conf',
-        r'source = $HOME/.config/hypr/latte.conf',
+        r"source = \$HOME/\.config/hypr/macchiato\.conf",
+        r"source = $HOME/.config/hypr/frappe.conf",
     )
+]
+
+dunst_light_to_dark = [
+    (
+        r'frame_color = "#8839EF"',
+        r'frame_color = "#CBA6F7"',
+    ),
+    (
+        r'    background = "#EFF1F5"',
+        r'    background = "#24273A"',
+    ),
+    (
+        r'    foreground = "#4C4F69"',
+        r'    foreground = "#CAD3F5"',
+    ),
+    (
+        r'    frame_color = "#FE640B"',
+        r'    frame_color = "#F5A97F"',
+    ),
+]
+
+dunst_dark_to_light = [
+    (
+        r'frame_color = "#CBA6F7"',
+        r'frame_color = "#8839EF"',
+    ),
+    (
+        r'    background = "#24273A"',
+        r'    background = "#EFF1F5"',
+    ),
+    (
+        r'    foreground = "#CAD3F5"',
+        r'    foreground = "#4C4F69"',
+    ),
+    (
+        r'    frame_color = "#F5A97F"',
+        r'    frame_color = "#FE640B"',
+    ),
 ]
 
 
@@ -87,6 +126,7 @@ nvim_file_path = os.path.join(
     config_file_path, "nvim/lua/jtavizon/plugins/colorscheme.lua"
 )
 hyprlock_file_path = os.path.join(config_file_path, "hypr/hyprlock.conf")
+dunst_file_path = os.path.join(config_file_path, "dunst/dunstrc")
 
 
 def notify_theme(theme):
@@ -120,23 +160,42 @@ def main():
             os.path.expanduser(rofi_file_path),
             os.path.expanduser(nvim_file_path),
             os.path.expanduser(hyprlock_file_path),
+            os.path.expanduser(dunst_file_path),
         ]
 
         edit_contents = []
         if light_to_dark_found:
-            edits = [alacritty_light_to_dark, rofi_light_to_dark, nvim_light_to_dark, hyprlock_light_to_dark]
+            edits = [
+                alacritty_light_to_dark,
+                rofi_light_to_dark,
+                nvim_light_to_dark,
+                hyprlock_light_to_dark,
+                dunst_light_to_dark,
+            ]
             for edit, file_path in zip(edits, file_paths):
                 edit_contents.append(edit_template_file(file_path, edit))
             theme = "Catppuccin-Macchiato-Standard-Pink-Dark"
         else:
-            edits = [alacritty_dark_to_light, rofi_dark_to_light, nvim_dark_to_light, hyprlock_dark_to_light]
+            edits = [
+                alacritty_dark_to_light,
+                rofi_dark_to_light,
+                nvim_dark_to_light,
+                hyprlock_dark_to_light,
+                dunst_dark_to_light,
+            ]
             for edit, file_path in zip(edits, file_paths):
                 edit_contents.append(edit_template_file(file_path, edit))
             theme = "Catppuccin-Latte-Standard-Pink-Light"
 
         for edited_content, file_path in zip(edit_contents, file_paths):
-            with open(os.path.expanduser(file_path), "w", encoding="utf-8") as config_file:
+            with open(
+                os.path.expanduser(file_path), "w", encoding="utf-8"
+            ) as config_file:
                 config_file.write(edited_content)
+
+        subprocess.run(["dunstctl", "reload"], capture_output=True)
+        import time
+        time.sleep(0.5)
         os.environ["GTK_THEME"] = theme
         notify_theme(theme)
 
