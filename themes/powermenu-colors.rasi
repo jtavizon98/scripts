@@ -2,11 +2,13 @@
     base: #24273aff;
     text: #cad3f5ff;
     border: #f5bde6ff;
+    confirmation: #363a4fff;
+    confirmation-text: #cad3f5ff;
     host: #8aadf4ff;
     host-text: #181926ff;
     uptime: #a6da95ff;
     uptime-text: #181926ff;
-    option: #939ab7ff;
+    option: #6e738dff;
     option-text: #181926ff;
     selection: #c6a0f6ff;
     selected-text: #181926ff;

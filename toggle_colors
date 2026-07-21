@@ -25,7 +25,7 @@ FILES = {
     "dunst": HOME / ".config/dunst/dunstrc",
     "zathura": HOME / ".config/zathura/zathurarc",
     "tmux": HOME / ".config/tmux/tmux.conf",
-    "powermenu": Path(__file__).resolve().with_name("powermenu-colors.rasi"),
+    "powermenu": Path(__file__).resolve().parent / "themes" / "powermenu-colors.rasi",
 }
 
 THEMES = {
@@ -56,11 +56,13 @@ THEMES = {
     base: #24273aff;
     text: #cad3f5ff;
     border: #f5bde6ff;
+    confirmation: #363a4fff;
+    confirmation-text: #cad3f5ff;
     host: #8aadf4ff;
     host-text: #181926ff;
     uptime: #a6da95ff;
     uptime-text: #181926ff;
-    option: #939ab7ff;
+    option: #6e738dff;
     option-text: #181926ff;
     selection: #c6a0f6ff;
     selected-text: #181926ff;
@@ -94,11 +96,13 @@ THEMES = {
     base: #eff1f5ff;
     text: #4c4f69ff;
     border: #ea76cbff;
+    confirmation: #ccd0daff;
+    confirmation-text: #4c4f69ff;
     host: #1e66f5ff;
     host-text: #eff1f5ff;
     uptime: #40a02bff;
     uptime-text: #eff1f5ff;
-    option: #7c7f93ff;
+    option: #9ca0b0ff;
     option-text: #eff1f5ff;
     selection: #8839efff;
     selected-text: #eff1f5ff;

@@ -2,7 +2,7 @@
 
 set -u
 
-theme="$HOME/.scripts/powermenu.rasi"
+theme_dir="$HOME/.scripts/themes"
 
 choose() {
     local days hours minutes seconds uptime
@@ -26,12 +26,14 @@ choose() {
         '󰐥  Poweroff' |
         rofi -dmenu -i -p "$(hostname)" \
             -theme-str "textbox-prompt-colon { str: \"Uptime: $uptime\"; }" \
-            -theme "$theme"
+            -theme "$theme_dir/powermenu.rasi"
 }
 
 confirm() {
-    printf 'No\nYes\n' |
-        rofi -dmenu -i -p 'Confirm' -mesg "$1?" -theme "$theme" |
+    printf 'Yes\nNo\n' |
+        rofi -dmenu -i -p 'Confirmation' -selected-row 1 \
+            -theme-str "textbox-prompt-colon { str: \"$1\"; }" \
+            -theme "$theme_dir/powermenu-confirm.rasi" |
         grep -qx 'Yes'
 }
 

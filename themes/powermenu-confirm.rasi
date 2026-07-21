@@ -1,0 +1,79 @@
+configuration {
+    show-icons: false;
+    font: "UbuntuMono Nerd Font 15";
+}
+
+@import "powermenu-colors.rasi"
+
+* {
+    background-color: transparent;
+    text-color: @text;
+}
+
+window {
+    location: center;
+    anchor: center;
+    width: 380px;
+    padding: 18px;
+    border: 2px;
+    border-radius: 12px;
+    border-color: @border;
+    background-color: @base;
+}
+
+mainbox {
+    spacing: 10px;
+    children: [ inputbar, listview ];
+}
+
+inputbar {
+    spacing: 0px;
+    children: [ prompt, textbox-prompt-colon ];
+}
+
+prompt {
+    expand: false;
+    width: 33%;
+    padding: 11px 14px;
+    border-radius: 8px 0px 0px 8px;
+    background-color: @confirmation;
+    text-color: @confirmation-text;
+    horizontal-align: 0.5;
+    font: "UbuntuMono Nerd Font 17";
+}
+
+textbox-prompt-colon {
+    expand: true;
+    padding: 11px 14px;
+    border-radius: 0px 8px 8px 0px;
+    background-color: @host;
+    text-color: @host-text;
+    horizontal-align: 0.5;
+    font: "UbuntuMono Nerd Font 17";
+}
+
+listview {
+    columns: 2;
+    lines: 1;
+    spacing: 10px;
+    fixed-columns: true;
+}
+
+element {
+    padding: 14px 8px;
+    border-radius: 8px;
+    background-color: @option;
+}
+
+element-text {
+    horizontal-align: 0.5;
+    text-color: @option-text;
+}
+
+element selected {
+    background-color: @selection;
+}
+
+element selected element-text {
+    text-color: @selected-text;
+}
