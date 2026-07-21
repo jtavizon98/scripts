@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, "$HOME/.scripts")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from notifylib import notify_send
 
 alacritty_light_to_dark = [
@@ -196,7 +196,16 @@ def main():
         subprocess.run(["dunstctl", "reload"], capture_output=True)
         import time
         time.sleep(0.5)
-        os.environ["GTK_THEME"] = theme
+        gtk3_dir = os.path.expanduser("~/.config/gtk-3.0")
+        gtk4_dir = os.path.expanduser("~/.config/gtk-4.0")
+        os.makedirs(gtk3_dir, exist_ok=True)
+        os.makedirs(gtk4_dir, exist_ok=True)
+
+        gtk_settings = f"[Settings]\ngtk-theme-name={theme}\n"
+        for d in (gtk3_dir, gtk4_dir):
+            with open(os.path.join(d, "settings.ini"), "w", encoding="utf-8") as f:
+                f.write(gtk_settings)
+
         notify_theme(theme)
 
     except Exception as e:

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+hyprlock &
+sleep 0.3
+playerctl -a pause 2>/dev/null
+volumectl -m 2>/dev/null
+sync
+systemctl suspend

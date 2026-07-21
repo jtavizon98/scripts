@@ -3,8 +3,13 @@
 import argparse
 import os
 import subprocess
+import sys
 
 known_hosts = {
+    "remote-host": {
+        "home": "/home/user",
+        "remotej": "/path/to/remote",
+    },
     "project": {
         "tools_root": "/path/to/analysis/",
         "datadir": "/path/to/input/",
@@ -12,108 +17,152 @@ known_hosts = {
         "data_root": "/path/to/data/",
         "tmp": "/path/to/tmp/",
     },
-    "cip": {"home": "/home/stud/localuser/", "scratch": "/scratch/localuser/"},
     "home": {"home": "$HOME/", "root": "/"},
+    "compute-host": {
+        "ptmp": "/path/to/shared",
+        "myptmp": "/path/to/scratch",
+        "home": "/home/user",
+    },
 }
-
-
-def send_file(local_path, remote_path, host_alias):
-    try:
-        subprocess.run(["scp", local_path, f"{host_alias}:{remote_path}"], check=True)
-        print(f"Successful transfer: '{local_path}' -> '{host_alias}:{remote_path}'")
-    except subprocess.CalledProcessError as e:
-        print(f"Error: {e}")
-
-
-def get_file(remote_path, local_path, host_alias):
-    try:
-        subprocess.run(["scp", f"{host_alias}:{remote_path}", local_path], check=True)
-        print(f"Successful transfer: '{host_alias}:{remote_path}' -> '{local_path}'")
-    except subprocess.CalledProcessError as e:
-        print(f"Error: {e}")
-
-
-def mount_sshfs(remote_path, local_path, host_alias):
-    try:
-        subprocess.run(["sshfs", f"{host_alias}:{remote_path}", local_path], check=True)
-    except subprocess.CalledProcessError as e:
-        print(f"Error: {e}")
 
 
 def detect_sshfs_mounts():
     try:
-        # Run the df command to get filesystem information
         df_output = subprocess.check_output(["df", "-h"], text=True)
-        lines = df_output.splitlines()
-
-        # Skip the header line
-        mounted_filesystems = [(line.split()[-1], line) for line in lines]
-
-        # Filter out only SSHFS mounts
         sshfs_mounts = []
-        known_hosts_keys = known_hosts.keys()
-        for mount, line in mounted_filesystems:
-            if any(f"{host}:" in line for host in known_hosts_keys):
+        for line in df_output.splitlines()[1:]:
+            mount = line.split()[-1]
+            if any(f"{host}:" in line for host in known_hosts):
                 sshfs_mounts.append(mount)
-
         return sshfs_mounts
-
     except subprocess.CalledProcessError as e:
-        print(f"Error executing df command: {e}")
+        print(f"Error executing df: {e}", file=sys.stderr)
         return []
 
 
 def unmount_sshfs(local_path):
     try:
         subprocess.run(["fusermount3", "-u", local_path], check=True)
-        print(f"Unmounted '{local_path}' successfully.")
+        print(f"Unmounted '{local_path}'")
     except subprocess.CalledProcessError as e:
-        print(f"Error: {e}")
+        print(f"Error unmounting '{local_path}': {e}", file=sys.stderr)
+
+
+def mount_sshfs(remote_path, local_path, host_alias):
+    try:
+        subprocess.run(["sshfs", f"{host_alias}:{remote_path}", local_path], check=True)
+        print(f"Mounted '{host_alias}:{remote_path}' at '{local_path}'")
+    except subprocess.CalledProcessError as e:
+        print(f"Error mounting: {e}", file=sys.stderr)
+
+
+def resolve_remote_path(host_alias, directory, remote_override, local_path):
+    if remote_override:
+        return remote_override
+
+    if host_alias not in known_hosts:
+        print(f"Unknown host alias: '{host_alias}'", file=sys.stderr)
+        print(f"Known hosts: {', '.join(known_hosts.keys())}", file=sys.stderr)
+        sys.exit(1)
+
+    host_dirs = known_hosts[host_alias]
+
+    if directory:
+        dir_key = directory
+    else:
+        dir_key = os.path.basename(local_path.rstrip("/"))
+
+    if dir_key not in host_dirs:
+        print(f"Unknown directory '{dir_key}' for host '{host_alias}'", file=sys.stderr)
+        print(f"Available: {', '.join(host_dirs.keys())}", file=sys.stderr)
+        sys.exit(1)
+
+    return host_dirs[dir_key]
+
+
+def list_mounts():
+    try:
+        df_output = subprocess.check_output(["df", "-h"], text=True)
+        found = False
+        for line in df_output.splitlines()[1:]:
+            for host in known_hosts:
+                if f"{host}:" in line:
+                    parts = line.split()
+                    remote_full = parts[0]
+                    mount_point = parts[-1]
+
+                    dir_key = None
+                    if ":" in remote_full:
+                        _, remote_path = remote_full.split(":", 1)
+                        for key, path in known_hosts[host].items():
+                            if remote_path.rstrip("/") == path.rstrip("/"):
+                                dir_key = key
+                                break
+
+                    display = f"{host}:{dir_key}" if dir_key else remote_full
+                    print(f"{display} -> {mount_point}")
+                    found = True
+                    break
+
+        if not found:
+            print("No SSHFS mounts from known hosts.")
+    except subprocess.CalledProcessError as e:
+        print(f"Error executing df: {e}", file=sys.stderr)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="File Transfer and SSHFS Script")
-    parser.add_argument(
-        "mode",
-        choices=["send", "get", "bring", "drop"],
-        help="Operation mode",
+    parser = argparse.ArgumentParser(description="SSHFS mount manager")
+    subparsers = parser.add_subparsers(dest="mode")
+
+    bring_parser = subparsers.add_parser("bring", help="Mount remote via SSHFS")
+    bring_parser.add_argument(
+        "-a", "--host_alias", required=True, help="SSH config host alias"
     )
-    parser.add_argument(
-        "-a", "--host_alias", required=False, help="Alias defined in the SSH config"
+    bring_parser.add_argument(
+        "-l", "--local_path", required=True, help="Local mount point"
     )
-    parser.add_argument("-d", "--directory", help="Directory inside known hosts.")
-    parser.add_argument(
-        "-l", "--local_path", required=False, help="Local file path or mount point"
+    bring_parser.add_argument(
+        "-d",
+        "--directory",
+        help="Directory key in known hosts (inferred from local_path basename if omitted)",
     )
-    parser.add_argument("-r", "--remote_path", help="Remote file path (for send/get)")
+    bring_parser.add_argument(
+        "-r",
+        "--remote_path",
+        help="Explicit remote path (overrides known_hosts lookup)",
+    )
+
+    drop_parser = subparsers.add_parser("drop", help="Unmount SSHFS")
+    drop_parser.add_argument(
+        "-l",
+        "--local_path",
+        help="Specific mount point to unmount (unmounts all if omitted)",
+    )
+
+    subparsers.add_parser("list", help="List active SSHFS mounts from known hosts")
 
     args = parser.parse_args()
 
-    remote_path = None
-
-    if args.mode == "drop":
-        if args.local_path is not None:
+    if args.mode == "bring":
+        remote_path = resolve_remote_path(
+            args.host_alias, args.directory, args.remote_path, args.local_path
+        )
+        if not os.path.isdir(args.local_path):
+            os.makedirs(args.local_path, exist_ok=True)
+        mount_sshfs(remote_path, args.local_path, args.host_alias)
+    elif args.mode == "drop":
+        if args.local_path:
             unmount_sshfs(args.local_path)
         else:
-            sshfs_mounts = detect_sshfs_mounts()
-            for mount in sshfs_mounts:
+            mounts = detect_sshfs_mounts()
+            if not mounts:
+                print("No SSHFS mounts from known hosts detected.")
+            for mount in mounts:
                 unmount_sshfs(mount)
-
-    if args.host_alias in known_hosts:
-        if args.directory is not None:
-            remote_path = known_hosts[args.host_alias][args.directory]
-        else:
-            directory = os.path.basename(args.local_path.rstrip("/"))
-            remote_path = known_hosts[args.host_alias][directory]
+    elif args.mode == "list":
+        list_mounts()
     else:
-        remote_path = args.remote_path
-
-    if args.mode == "send":
-        send_file(args.local_path, remote_path, args.host_alias)
-    elif args.mode == "get":
-        get_file(remote_path, args.local_path, args.host_alias)
-    elif args.mode == "bring":
-        mount_sshfs(remote_path, args.local_path, args.host_alias)
+        parser.print_help()
 
 
 if __name__ == "__main__":

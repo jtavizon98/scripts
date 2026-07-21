@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 import argparse
+import os
 import subprocess
 import sys
 
-sys.path.insert(0, "$HOME/.scripts")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from notifylib import notify_send
 
+MAX_BRIGHTNESS = 100
 DIFF = 5
 
 
@@ -26,14 +28,6 @@ def get_brightness():
 
 def set_brightness(level):
     subprocess.run(["xbacklight", "-set", str(level)], check=False)
-
-
-def inc_brightness(amount):
-    subprocess.run(["xbacklight", "-inc", str(amount)], check=False)
-
-
-def dec_brightness(amount):
-    subprocess.run(["xbacklight", "-dec", str(amount)], check=False)
 
 
 def notify_brightness(level):
@@ -60,28 +54,21 @@ def main():
 
     try:
         if args.inc:
-            inc_brightness(DIFF)
-            new_level = get_brightness()
-            if new_level > 100:
-                set_brightness(100)
-                new_level = 100
-            notify_brightness(new_level)
+            current = get_brightness()
+            new_level = min(current + DIFF, MAX_BRIGHTNESS)
+            set_brightness(new_level)
 
         elif args.dec:
             current = get_brightness()
-            if current <= DIFF:
-                set_brightness(DIFF)
-            else:
-                dec_brightness(DIFF)
-
-            new_level = get_brightness()
-            new_level = 0 if new_level < DIFF else new_level
-            notify_brightness(new_level)
+            new_level = max(current - DIFF, 0)
+            set_brightness(new_level)
 
         elif args.set is not None:
-            level = max(0, min(args.set, 100))
-            set_brightness(level)
-            notify_brightness(level)
+            new_level = max(0, min(args.set, MAX_BRIGHTNESS))
+            set_brightness(new_level)
+
+        new_level = get_brightness()
+        notify_brightness(new_level)
 
     except RuntimeError as e:
         notify_error(str(e))
