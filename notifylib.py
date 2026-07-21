@@ -4,10 +4,20 @@ NOTIFICATION_IDS = {
     "toggle-touchpad": 9995,
     "screenshot": 9996,
     "toggle-colors": 9997,
+    "wyspr": 9998,
 }
 
 
-def notify_send(app_name, message, value=None, hint=None, icon=None, timeout=2000, urgency="low"):
+def notify_send(
+    app_name,
+    message,
+    value=None,
+    hint=None,
+    icon=None,
+    timeout=2000,
+    urgency="low",
+    body=None,
+):
     import subprocess
     
     if app_name not in NOTIFICATION_IDS:
@@ -30,6 +40,8 @@ def notify_send(app_name, message, value=None, hint=None, icon=None, timeout=200
     
     cmd.extend(["-t", str(timeout)])
     cmd.append(message)
+    if body:
+        cmd.append(body)
     
     subprocess.run(cmd, check=False)
 
