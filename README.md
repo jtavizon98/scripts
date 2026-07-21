@@ -2,6 +2,12 @@
 
 Small command-line utilities and desktop helpers for a Linux workstation.
 
+These scripts are shared as a commons. You are free to study, adapt, and
+redistribute them. Please preserve attribution and share substantial
+improvements under the same terms.
+
+Licensed under the GNU General Public License version 3.
+
 ## Installation
 
 Clone the repository at `~/.scripts` so the powermenu scripts can find the
