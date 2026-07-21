@@ -1,32 +1,33 @@
 #!/usr/bin/env python3
 
 import argparse
+import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
-known_hosts = {
-    "remote-host": {
-        "home": "/home/user",
-        "remotej": "/path/to/remote",
-    },
-    "project": {
-        "tools_root": "/path/to/analysis/",
-        "datadir": "/path/to/input/",
-        "home": "/path/to/home/",
-        "data_root": "/path/to/data/",
-        "tmp": "/path/to/tmp/",
-    },
-    "home": {"home": "$HOME/", "root": "/"},
-    "compute-host": {
-        "ptmp": "/path/to/shared",
-        "myptmp": "/path/to/scratch",
-        "home": "/home/user",
-    },
-}
+CONFIG_PATH = Path.home() / ".config" / "hermes" / "config.json"
 
 
-def detect_sshfs_mounts():
+def load_hosts():
+    if not CONFIG_PATH.is_file():
+        print(f"Config file not found: {CONFIG_PATH}", file=sys.stderr)
+        print("Create ~/.config/hermes/config.json with a \"hosts\" key.", file=sys.stderr)
+        sys.exit(1)
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except json.JSONDecodeError as e:
+        print(f"Invalid JSON in {CONFIG_PATH}: {e}", file=sys.stderr)
+        sys.exit(1)
+    if not isinstance(data, dict) or "hosts" not in data:
+        print(f"{CONFIG_PATH} must contain a \"hosts\" object.", file=sys.stderr)
+        sys.exit(1)
+    return data["hosts"]
+
+
+def detect_sshfs_mounts(known_hosts):
     try:
         df_output = subprocess.check_output(["df", "-h"], text=True)
         sshfs_mounts = []
@@ -51,21 +52,14 @@ def unmount_sshfs(local_path):
 def mount_sshfs(remote_path, local_path, host_alias):
     try:
         subprocess.run(["sshfs", f"{host_alias}:{remote_path}", local_path], check=True)
-        print(f"Mounted '{host_alias}:{remote_path}' at '{local_path}'")
+        print(f"Mounted '{host_alias}' at '{local_path}'")
     except subprocess.CalledProcessError as e:
         print(f"Error mounting: {e}", file=sys.stderr)
 
 
-def resolve_remote_path(host_alias, directory, remote_override, local_path):
+def resolve_remote_path(host_dirs, host_alias, directory, remote_override, local_path):
     if remote_override:
         return remote_override
-
-    if host_alias not in known_hosts:
-        print(f"Unknown host alias: '{host_alias}'", file=sys.stderr)
-        print(f"Known hosts: {', '.join(known_hosts.keys())}", file=sys.stderr)
-        sys.exit(1)
-
-    host_dirs = known_hosts[host_alias]
 
     if directory:
         dir_key = directory
@@ -74,13 +68,14 @@ def resolve_remote_path(host_alias, directory, remote_override, local_path):
 
     if dir_key not in host_dirs:
         print(f"Unknown directory '{dir_key}' for host '{host_alias}'", file=sys.stderr)
-        print(f"Available: {', '.join(host_dirs.keys())}", file=sys.stderr)
+        available = ", ".join(sorted(host_dirs.keys()))
+        print(f"Available: {available}", file=sys.stderr)
         sys.exit(1)
 
     return host_dirs[dir_key]
 
 
-def list_mounts():
+def list_mounts(known_hosts):
     try:
         df_output = subprocess.check_output(["df", "-h"], text=True)
         found = False
@@ -141,11 +136,49 @@ def main():
 
     subparsers.add_parser("list", help="List active SSHFS mounts from known hosts")
 
+    # Hidden completion helpers (not shown in --help)
+    parser.add_argument("--_complete-hosts", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--_complete-dirs", type=str, default=None, help=argparse.SUPPRESS)
+
     args = parser.parse_args()
 
+    # Completion queries -- exit early, no config validation needed beyond hosts
+    if args._complete_hosts:
+        try:
+            hosts = load_hosts()
+        except SystemExit:
+            return
+        for h in sorted(hosts.keys()):
+            print(h)
+        return
+
+    if args._complete_dirs is not None:
+        try:
+            hosts = load_hosts()
+        except SystemExit:
+            return
+        host = args._complete_dirs
+        if host in hosts:
+            for d in sorted(hosts[host].keys()):
+                print(d)
+        return
+
+    if not args.mode:
+        parser.print_help()
+        return
+
+    known_hosts = load_hosts()
+
     if args.mode == "bring":
+        if args.host_alias not in known_hosts:
+            print(f"Unknown host alias: '{args.host_alias}'", file=sys.stderr)
+            available = ", ".join(sorted(known_hosts.keys()))
+            print(f"Known hosts: {available}", file=sys.stderr)
+            sys.exit(1)
+
+        host_dirs = known_hosts[args.host_alias]
         remote_path = resolve_remote_path(
-            args.host_alias, args.directory, args.remote_path, args.local_path
+            host_dirs, args.host_alias, args.directory, args.remote_path, args.local_path
         )
         if not os.path.isdir(args.local_path):
             os.makedirs(args.local_path, exist_ok=True)
@@ -154,15 +187,13 @@ def main():
         if args.local_path:
             unmount_sshfs(args.local_path)
         else:
-            mounts = detect_sshfs_mounts()
+            mounts = detect_sshfs_mounts(known_hosts)
             if not mounts:
                 print("No SSHFS mounts from known hosts detected.")
             for mount in mounts:
                 unmount_sshfs(mount)
     elif args.mode == "list":
-        list_mounts()
-    else:
-        parser.print_help()
+        list_mounts(known_hosts)
 
 
 if __name__ == "__main__":

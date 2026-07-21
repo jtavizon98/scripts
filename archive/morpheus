@@ -1,4 +1,21 @@
-#!/path/to/analysis/software/myenv/bin/python
+#!/usr/bin/env python3
+# Archived utility: generic two-stage simulation pipeline.
+# Stage 1 runs a simulation engine over input files to produce
+# intermediate data. Stage 2 runs a reconstruction engine over the
+# intermediate data to produce final output.
+#
+# Expected dependencies (not tracked here):
+#   - A local ``paths`` module providing a ``paths`` dict with keys
+#     ``tools_root`` and ``data_root``.
+#   - An optional batch-submission library.
+#   - ``tqdm`` for progress bars (optional).
+#
+# Example paths stub:
+#   paths = {
+#       "tools_root": "/path/to/tools",
+#       "data_root":  "/path/to/data",
+#       "work_root":  "/path/to/work",
+#   }
 
 import argparse
 import concurrent.futures
@@ -7,27 +24,34 @@ import re
 import subprocess
 from datetime import datetime
 
-import batchelor
-from paths import paths
-from tqdm.contrib.concurrent import process_map
+try:
+    import batch_system
+except ImportError:
+    batch_system = None  # archived reference
+try:
+    from paths import paths
+except ImportError:
+    paths = {}  # archived reference
+try:
+    from tqdm.contrib.concurrent import process_map
+except ImportError:
+    process_map = None  # archived reference
 
-mc_path = os.path.join(paths["tools_root"], "MC_chain")
-mc_data_root_path = os.path.join(paths["data_root"], "MC")
-software_path = os.path.join(paths["tools_root"], "software")
-simulator_path = os.path.join(software_path, "SIMULATOR/install/bin")
-processor_path = os.path.join(software_path, "processor-7.148/processor")
+input_gen_dir = os.path.join(paths.get("tools_root", ""), "chain")
+sim_data_dir = os.path.join(paths.get("data_root", ""), "sim")
+tools_dir = os.path.join(paths.get("tools_root", ""), "software")
+sim_engine_dir = os.path.join(tools_dir, "sim_engine/install/bin")
+reco_engine_dir = os.path.join(tools_dir, "reco_engine")
 
 environment = [
-    f"export TOOLS_ROOT={paths['tools_root']}",
-    f"export DATA_ROOT={paths['data_root']}",
-    "export PROJECT_FILES=/private-storage/freenas/tuph/project/project/project/detector",
-    "export INPUT_FILES=$DATA_ROOT/MC/beamfiles",
-    "module load spack gcc/11.4.0 root/6.24.06_py3.9.18_cxx11 library/2.4.6.4 toolchain/2023.10.31.0-free",
-    "source $TOOLS_ROOT/software/geant/simulation_tool-10.5.1/install_alma9/bin/simulation_tool.sh",
-    "source $TOOLS_ROOT/software/SIMULATOR/install/thisgeant.sh",
-    "export PROCESSOR_LOCATION=$TOOLS_ROOT/software/processor",
-    "source $PROCESSOR_LOCATION/processor.sh",
-    "source $PROCESSOR_LOCATION/setup.sh",
+    "export TOOLS_ROOT=${TOOLS_ROOT:-" + paths.get("tools_root", "") + "}",
+    "export DATA_ROOT=${DATA_ROOT:-" + paths.get("data_root", "") + "}",
+    # "export DETECTOR_DATA=/path/to/detector",
+    # "export BEAM_DATA=$DATA_ROOT/sim/beamdata",
+    # "module load compiler/version library/version ...",
+    # "source $TOOLS_ROOT/software/sim_framework/setup.sh",
+    # "source $TOOLS_ROOT/software/sim_engine/setup.sh",
+    # "source $TOOLS_ROOT/software/reco_engine/setup.sh",
 ]
 
 
@@ -98,8 +122,8 @@ def run_command_for_multiprocess_mapping(command_for_file, file):
     return result
 
 
-def run_batchelor(iterable, command_on_item, config_file, output_path, job_name):
-    bh = batchelor.BatchelorHandler(configfile=config_file, check_job_success=True)
+def run_batch(iterable, command_on_item, config_file, output_path, job_name):
+    bh = batch_system.BatchHandler(configfile=config_file, check_job_success=True)
     bh.collectJobsIfPossible()
     log_path = os.path.join(output_path, ".log")
     for i, item in enumerate(iterable):
@@ -141,30 +165,30 @@ def count_events(filepath):
     return num_events
 
 
-def generate_xml_files(
+def generate_sim_configs(
     run_name,
     directory,
-    xml_template_path,
-    xml_output_path,
-    simulator_out_path,
-    Gflash=False,
+    config_template_path,
+    config_output_path,
+    sim_output_path,
+    fast_mode=False,
 ):
     files = os.listdir(directory)
 
-    xml_files = []
+    config_files = []
 
     for filename in files:
         filepath = os.path.join(directory, filename)
         num_events = count_events(filepath)
 
-        xml_edits = [
+        config_edits = [
             (
                 "<outputPath>.*</outputPath>",
-                f"<outputPath>{simulator_out_path}</outputPath>",
+                f"<outputPath>{sim_output_path}</outputPath>",
             ),
             (
                 "<localGeneratorFile>.*</localGeneratorFile>",
-                f"<localGeneratorFile>{os.path.join(mc_path, filepath)}</localGeneratorFile>",
+                f"<localGeneratorFile>{os.path.join(input_gen_dir, filepath)}</localGeneratorFile>",
             ),
             (
                 "<numParticles>.*</numParticles>",
@@ -172,65 +196,67 @@ def generate_xml_files(
             ),
         ]
 
-        if Gflash:
+        if fast_mode:
             filename_without_extension = filename.split(".")[0]
             num_id = filename_without_extension.split("_")[-1]
 
-            gflash_edits = [
+            fast_edits = [
                 (
                     "<runName>.*</runName>",
-                    f"<runName>{run_name}_Gflash_{num_id}</runName>",
+                    f"<runName>{run_name}_fast_{num_id}</runName>",
                 ),
                 (
-                    "<useGflash>.*</useGflash>",
-                    "<useGflash>true</useGflash>",
+                    "<useFastMode>.*</useFastMode>",
+                    "<useFastMode>true</useFastMode>",
                 ),
             ]
-            xml_edits.extend(gflash_edits)
+            config_edits.extend(fast_edits)
         else:
-            xml_edits.append(
+            config_edits.append(
                 (
                     "<runName>.*</runName>",
                     f"<runName>{filename.split('.')[0]}</runName>",
                 )
             )
 
-        xml_content = edit_template_file(xml_template_path, xml_edits, encoding="utf-8")
-
-        xml_output_filename = os.path.join(
-            xml_output_path, f"{filename.split('.')[0]}.xml"
+        config_content = edit_template_file(
+            config_template_path, config_edits, encoding="utf-8"
         )
-        with open(xml_output_filename, "w", encoding="utf-8") as output_file:
-            output_file.write(xml_content)
-        xml_files.append(xml_output_filename)
-    print(f"Created {len(xml_files)} files with pattern like {xml_files[0]}")
-    return xml_files
+
+        config_output_filename = os.path.join(
+            config_output_path, f"{filename.split('.')[0]}.cfg"
+        )
+        with open(config_output_filename, "w", encoding="utf-8") as output_file:
+            output_file.write(config_content)
+        config_files.append(config_output_filename)
+    print(f"Created {len(config_files)} files with pattern like {config_files[0]}")
+    return config_files
 
 
-def run_SIMULATOR(file):
-    return run_command_for_multiprocess_mapping("SIMULATOR", file)
+def run_sim_engine_job(file):
+    return run_command_for_multiprocess_mapping("sim_engine", file)
 
 
-def simulate_with_SIMULATOR(files, output_path, batch=False):
+def run_simulation(files, output_path, batch=False):
     if batch:
-        print("\n--> SIMULATOR batch...\n")
+        print("\n--> Sim engine batch...\n")
 
-        command = f"{os.path.join(simulator_path, 'SIMULATOR')}"
+        command = f"{os.path.join(sim_engine_dir, 'sim_engine')}"
 
-        config_file = os.path.join(paths["home"], ".batchelorrc_short")
-        run_batchelor(
+        config_file = os.path.join(paths.get("work_root", ""), ".batchrc_short")
+        run_batch(
             files,
             command,
             config_file,
             output_path,
-            "mc_T4",
+            "sim_stage",
         )
     else:
         run_multiprocess(
-            run_SIMULATOR,
+            run_sim_engine_job,
             files,
-            desc="Simulating events with SIMULATOR",
-            unit="ascii file",
+            desc="Running simulation engine",
+            unit="input file",
             output_path=output_path,
         )
 
@@ -246,143 +272,143 @@ def get_files_matching_pattern(directory, pattern):
     return file_paths
 
 
-def generate_trafdict_files(
-    run_name, input_path, trafdict_template, output_path, processor_output_path
+def generate_reco_configs(
+    run_name, input_path, options_template, config_output_path, reco_output_path
 ):
     files = get_files_matching_pattern(input_path, f"{run_name}_")
 
-    trafdict_files = []
+    config_files = []
     for file in files:
         file_id = os.path.basename(file).split(".")[0]
 
-        trafdict_edits = [
+        config_edits = [
             (
-                "mDST file		.*",
-                "mDST file		"
-                + f"{os.path.join(processor_output_path, 'mDST-processor-mc')}-{file_id}.root",
+                r"output file\s+.*",
+                "output file\t\t"
+                + f"{os.path.join(reco_output_path, 'output-reco-sim')}-{file_id}.out",
             ),
             (
-                "histograms home		.*",
-                "histograms home		"
-                + f"{os.path.join(processor_output_path, 'mDST-hist-mc')}-{file_id}.root",
+                r"histograms home\s+.*",
+                "histograms home\t\t"
+                + f"{os.path.join(reco_output_path, 'output-hist-sim')}-{file_id}.out",
             ),
             (
-                r"CsSIMULATORFile file	.*",
-                f"CsSIMULATORFile file	{file}",
+                r"SimInputFile file\s+.*",
+                f"SimInputFile file\t{file}",
             ),
             (
-                r"Monte Carlo file	.*",
-                f"Monte Carlo file	{file}",
+                r"Input file\s+.*",
+                f"Input file\t{file}",
             ),
         ]
 
-        trafdict_content = edit_template_file(
-            trafdict_template, trafdict_edits, encoding="utf-8"
+        config_content = edit_template_file(
+            options_template, config_edits, encoding="utf-8"
         )
 
-        trafdict_output_filename = os.path.join(output_path, f"mc-{file_id}.opt")
-        with open(trafdict_output_filename, "w", encoding="utf-8") as output_file:
-            output_file.write(trafdict_content)
-        trafdict_files.append(trafdict_output_filename)
-    print(f"Created {len(trafdict_files)} files with pattern like {trafdict_files[0]}")
-    return trafdict_files
+        config_output_filename = os.path.join(
+            config_output_path, f"sim-{file_id}.cfg"
+        )
+        with open(config_output_filename, "w", encoding="utf-8") as output_file:
+            output_file.write(config_content)
+        config_files.append(config_output_filename)
+    print(f"Created {len(config_files)} files with pattern like {config_files[0]}")
+    return config_files
 
 
-def run_PROCESSOR(file):
-    return run_command_for_multiprocess_mapping("processor.exe", file)
+def run_reco_engine_job(file):
+    return run_command_for_multiprocess_mapping("reco_engine", file)
 
 
-def translate_with_PROCESSOR(files, output_path, batch=False):
+def run_reconstruction(files, output_path, batch=False):
     if batch:
-        print("\n--> processor.exe batch...\n")
+        print("\n--> Reco engine batch...\n")
 
-        command = f"{os.path.join(processor_path, 'processor.exe')}"
+        command = f"{os.path.join(reco_engine_dir, 'reco_engine')}"
 
-        # config_file = os.path.join(paths["home"], ".batchelorrc_io")
-        config_file = os.path.join(paths["home"], ".batchelorrc_short")
-        run_batchelor(
+        config_file = os.path.join(paths.get("work_root", ""), ".batchrc_short")
+        run_batch(
             files,
             command,
             config_file,
             output_path,
-            "mc_processor",
+            "sim_reco",
         )
     else:
         run_multiprocess(
-            run_PROCESSOR,
+            run_reco_engine_job,
             files,
-            desc="Reconstructing events with processor.exe",
-            unit="simulator file",
+            desc="Running reconstruction engine",
+            unit="sim file",
             output_path=output_path,
         )
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="""Simulate events according to ascii files in a given
-        directory using SIMULATOR and decoding them using processor.exe
+        description="""Run simulation and reconstruction over input files
+        using a sim engine followed by a reco engine.
         """
     )
     parser.add_argument(
         "-b", "--batch", action="store_true", help="Compute using a cluster"
     )
     parser.add_argument(
-        "-n", "--nosim", action="store_true", help="Don't simulate, only reconstruct"
+        "-n", "--nosim", action="store_true", help="Skip simulation, only reconstruct"
     )
     parser.add_argument(
-        "-g", "--Gflash", action="store_true", help="Simulate using Gflash"
+        "-f", "--fast", action="store_true", help="Use fast simulation mode"
     )
     parser.add_argument(
-        "-d", "--directory", type=str, help="Directory with ascii files to be simulated"
+        "-d", "--directory", type=str, help="Directory with input files to process"
     )
     parser.add_argument(
         "-x",
-        "--xml_template",
+        "--sim_config_template",
         type=str,
-        help="xml file to base the SIMULATOR simulation around",
+        help="Config template for the simulation engine",
     )
     parser.add_argument(
         "-t",
-        "--trafdict_template",
+        "--reco_config_template",
         type=str,
-        help="trafdict file to base the processor.exe decoding around",
+        help="Options template for the reconstruction engine",
     )
 
     args = parser.parse_args()
 
-    print("\n======================= Morpheus  ============================\n")
+    print("\n======================= Pipeline =============================\n")
 
     run_name = os.path.basename(args.directory.rstrip("/"))
     print(f"Run name: {run_name}\n")
 
-    simulator_data_root_path = os.path.join(mc_data_root_path, "simulator")
+    sim_stage_dir = os.path.join(sim_data_dir, "sim_stage")
     if not args.nosim:
-        xml_data_root_path = os.path.join(mc_data_root_path, "xml")
-        xml_files = generate_xml_files(
+        sim_config_dir = os.path.join(sim_data_dir, "configs")
+        config_files = generate_sim_configs(
             run_name,
             args.directory,
-            args.xml_template,
-            xml_data_root_path,
-            simulator_data_root_path,
-            Gflash=args.Gflash,
+            args.sim_config_template,
+            sim_config_dir,
+            sim_stage_dir,
+            fast_mode=args.fast,
         )
 
-        simulate_with_SIMULATOR(xml_files, simulator_data_root_path, batch=args.batch)
+        run_simulation(config_files, sim_stage_dir, batch=args.batch)
 
-    trafdict_data_root_path = os.path.join(mc_data_root_path, "trafdict")
-    processor_data_root_path = os.path.join(mc_data_root_path, "processor")
-    trafdict_files = generate_trafdict_files(
+    reco_config_dir = os.path.join(sim_data_dir, "reco_configs")
+    reco_stage_dir = os.path.join(sim_data_dir, "reco_stage")
+    reco_config_files = generate_reco_configs(
         run_name,
-        simulator_data_root_path,
-        args.trafdict_template,
-        trafdict_data_root_path,
-        processor_data_root_path,
+        sim_stage_dir,
+        args.reco_config_template,
+        reco_config_dir,
+        reco_stage_dir,
     )
 
-    processor_data_root_path = os.path.join(mc_data_root_path, "processor")
-    translate_with_PROCESSOR(trafdict_files, processor_data_root_path, batch=args.batch)
+    run_reconstruction(reco_config_files, reco_stage_dir, batch=args.batch)
 
-    print("\n======================= Morpheus  ============================\n")
+    print("\n======================= Pipeline =============================\n")
 
 
 if __name__ == "__main__":

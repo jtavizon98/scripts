@@ -1,4 +1,21 @@
-#!/path/to/analysis/software/myenv/bin/python
+#!/usr/bin/env python3
+# Archived utility: generic batch-processing orchestrator.
+# Compiles a processor plugin, then runs it over data files using
+# either local multiprocessing or a batch cluster.
+#
+# Expected dependencies (not tracked here):
+#   - A local ``paths`` module providing a ``paths`` dict with keys
+#     ``tools_root`` and ``data_root``.
+#   - An optional batch-submission library.
+#   - ``tqdm`` for progress bars (optional).
+#
+# Example paths stub:
+#   paths = {
+#       "tools_root": "/path/to/tools",
+#       "data_root":  "/path/to/data",
+#       "input_root": "/path/to/input",
+#       "work_root":  "/path/to/work",
+#   }
 
 import argparse
 import concurrent.futures
@@ -7,48 +24,57 @@ import re
 import subprocess
 from datetime import datetime
 
-import batchelor
-from paths import paths
-from tqdm.contrib.concurrent import process_map
+try:
+    import batch_system
+except ImportError:
+    batch_system = None  # archived reference
+try:
+    from paths import paths
+except ImportError:
+    paths = {}  # archived reference
+try:
+    from tqdm.contrib.concurrent import process_map
+except ImportError:
+    process_map = None  # archived reference
 
-processor_dir = os.path.join(paths["tools_root"], "software/processor")
-ue_path = os.path.join(paths["tools_root"], "user-events")
-rd_output_path = os.path.join(paths["data_root"], "RD")
-rd_list_path = os.path.join(rd_output_path, "lst")
+processor_dir = os.path.join(paths.get("tools_root", ""), "software/processor")
+plugin_dir = os.path.join(paths.get("tools_root", ""), "plugins")
+output_dir = os.path.join(paths.get("data_root", ""), "output")
+list_dir = os.path.join(output_dir, "lst")
 
-mc_data_root_path = os.path.join(paths["data_root"], "MC")
-mc_input_path = os.path.join(mc_data_root_path, "processor")
-mc_output_path = os.path.join(mc_data_root_path, "processor")
-mc_list_path = os.path.join(mc_data_root_path, "lst")
+sim_data_dir = os.path.join(paths.get("data_root", ""), "sim")
+sim_input_dir = os.path.join(sim_data_dir, "input")
+sim_output_dir = os.path.join(sim_data_dir, "processor")
+sim_list_dir = os.path.join(sim_data_dir, "lst")
 
 
 environment = [
-    "module load spack gcc/11.4.0 root/6.24.06_py3.9.18_cxx11 library/2.4.6.4",
+    # "module load compiler/version library/version ...",
 ]
 
 
-def getID(user_event_file):
-    return user_event_file.split("-")[0][1:]
+def get_plugin_id(plugin_file):
+    return plugin_file.split("-")[0][1:]
 
 
-def get_description(user_event_file):
-    return user_event_file.split("-")[1][:-3]
+def get_plugin_desc(plugin_file):
+    return plugin_file.split("-")[1][:-3]
 
 
-def get_run_number(file_path, data=True):
+def get_batch_id(file_path, data=True):
     if data:
-        pattern = r"uDST_([0-9]+).*"
+        pattern = r"data_([0-9]+).*"
     else:
-        pattern = r".*r([0-9]+).*"
+        pattern = r".*batch_([0-9]+).*"
     match = re.search(pattern, file_path)
     if match:
         return match.group(1)
     return None
 
 
-def create_symlink(user_event_file):
-    symlink_path = os.path.join(processor_dir, "user", user_event_file)
-    target_path = os.path.join(ue_path, user_event_file)
+def create_symlink(plugin_file):
+    symlink_path = os.path.join(processor_dir, "user", plugin_file)
+    target_path = os.path.join(plugin_dir, plugin_file)
     if not os.path.exists(symlink_path):
         subprocess.call(["ln", "-s", target_path, symlink_path])
         print(f"Created symlink: {symlink_path} -> {target_path}")
@@ -74,7 +100,7 @@ def create_file_lists(directory, list_path, run_name=None, week=""):
     lists_file_paths = []
 
     if run_name is not None:
-        files = get_files_matching_pattern(directory, f"processor.*{run_name}")
+        files = get_files_matching_pattern(directory, f"output.*{run_name}")
         for i, file_path in enumerate(files):
             file_id = os.path.basename(file_path).split(".")[0]
             output_file = os.path.join(list_path, f"{file_id}.lst")
@@ -91,12 +117,12 @@ def create_file_lists(directory, list_path, run_name=None, week=""):
 
         run_groups = {}
         for file_path in files:
-            run_number = get_run_number(file_path)
+            run_number = get_batch_id(file_path)
             if run_number is not None:
                 run_groups.setdefault(run_number, []).append(file_path)
 
         for i, (run_number, file_paths) in enumerate(run_groups.items()):
-            output_file = os.path.join(list_path, f"r{run_number}-{week}.lst")
+            output_file = os.path.join(list_path, f"batch_{run_number}-{week}.lst")
             if not os.path.exists(output_file):
                 with open(output_file, "w", encoding="utf-8") as f_out:
                     for file_path in file_paths:
@@ -144,7 +170,7 @@ def recompile_processor(directory):
         output = result.stdout
         if len(output) > 0:
             print(f"\n{output}")
-        print("\nSuccesful compilation :)\n")
+        print("\nSuccessful compilation :)\n")
         return True
     except subprocess.CalledProcessError as e:
         print(f"{e}\n{e.stdout}")
@@ -152,41 +178,41 @@ def recompile_processor(directory):
         return False
 
 
-def run_processor_list(user_event_id, list_path, output_path):
+def run_processor_local(plugin_id, list_path, output_path):
     subprocess.call(
         [
             os.path.join(processor_dir, "processor"),
-            "-u",
-            user_event_id,
-            "-l",
+            "-p",
+            plugin_id,
+            "-i",
             list_path,
-            "-h",
+            "-o",
             output_path,
         ]
     )
 
 
-def run_processor_batch(user_event_id, lists, output_path, run_name=None):
-    config_file = os.path.join(paths["home"], ".batchelorrc_io")
+def run_processor_batch(plugin_id, lists, output_path, run_name=None):
+    config_file = os.path.join(paths.get("work_root", ""), ".batchrc_io")
     if run_name is not None:
-        config_file = os.path.join(paths["home"], ".batchelorrc_short")
+        config_file = os.path.join(paths.get("work_root", ""), ".batchrc_short")
 
-    bh = batchelor.BatchelorHandler(configfile=config_file, check_job_success=True)
+    bh = batch_system.BatchHandler(configfile=config_file, check_job_success=True)
     bh.collectJobsIfPossible()
     log_path = os.path.join(output_path, ".log")
     for i, file in enumerate(lists):
-        job_name = f"ue{user_event_id}_{i+1}"
+        job_name = f"p{plugin_id}_{i+1}"
         timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         log_file = os.path.join(log_path, f"{timestamp}_{job_name}.log")
         if not os.path.exists(log_file):
             with open(log_file, "w") as f:
                 pass
 
-        output_file = os.path.join(output_path, f"u{user_event_id}-")
+        output_file = os.path.join(output_path, f"p{plugin_id}-")
         if run_name is not None:
-            output_file += f"{os.path.basename(file).split('.')[0]}.root"
+            output_file += f"{os.path.basename(file).split('.')[0]}.out"
         else:
-            output_file += f"r{get_run_number(file, data=False)}.root"
+            output_file += f"batch_{get_batch_id(file, data=False)}.out"
 
         command = [
             "echo 'Start: ' $(date)",
@@ -194,17 +220,17 @@ def run_processor_batch(user_event_id, lists, output_path, run_name=None):
             "echo 'User: ' $(whoami)",
         ]
         command.extend(environment)
-        processor_command = (
-            f"{os.path.join(processor_dir, 'processor')} -u {user_event_id}"
-            + f" -l {file}"
-            + f" -h {output_file}"
+        processor_cmd = (
+            f"{os.path.join(processor_dir, 'processor')} -p {plugin_id}"
+            + f" -i {file}"
+            + f" -o {output_file}"
         )
-        command.append(processor_command)
+        command.append(processor_cmd)
         command = [line + " && " for line in command]
         command.append("echo 'End: '$(date)")
         command_str = "".join(command)
         bh.submitJob(command_str, output=log_file, jobName=job_name)
-    bh.submitCollectedJobsInArray(jobName=f"ue{user_event_id}")
+    bh.submitCollectedJobsInArray(jobName=f"p{plugin_id}")
     bh.wait()
     bh.checkJobStates()
 
@@ -228,7 +254,7 @@ def run_multiprocess(function, iterable_map, desc, unit, output_path, simulated=
             if simulated:
                 failed_run_name = os.path.basename(iterable_map[i][1]).split(".")[0]
             else:
-                failed_run_name = get_run_number(os.path.basename(iterable_map[i][1]))
+                failed_run_name = get_batch_id(os.path.basename(iterable_map[i][1]))
             failed_runs.append(failed_run_name)
     if len(failed_runs) > 0:
         print("failed_runs:")
@@ -258,18 +284,18 @@ def write_log(process, timestamp, command_output, output_path):
         f.write(command_output)
 
 
-def run_Processor(command_info):
-    user_event_id, list_path, output_file_path = command_info
-    processor_command = (
-        f"{os.path.join(processor_dir, 'processor')} -u {user_event_id}"
-        + f" -l {list_path}"
-        + f" -h {output_file_path}"
+def run_processor_job(command_info):
+    plugin_id, list_path, output_file_path = command_info
+    processor_cmd = (
+        f"{os.path.join(processor_dir, 'processor')} -p {plugin_id}"
+        + f" -i {list_path}"
+        + f" -o {output_file_path}"
     )
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     failed_run = False
     try:
         result = subprocess.run(
-            processor_command,
+            processor_cmd,
             shell=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -288,21 +314,21 @@ def run_Processor(command_info):
     return result
 
 
-def build_command_info(user_event_id, list_paths, simulated=False):
+def build_command_info(plugin_id, list_paths, simulated=False):
     if simulated:
-        output_file_start = os.path.join(mc_output_path, f"u{user_event_id}")
+        output_file_start = os.path.join(sim_output_dir, f"p{plugin_id}")
         output_file_paths = [
-            f"{output_file_start + os.path.basename(list_path).split('.')[0]}.root"
+            f"{output_file_start + os.path.basename(list_path).split('.')[0]}.out"
             for list_path in list_paths
         ]
     else:
-        output_file_start = os.path.join(rd_output_path, f"u{user_event_id}")
+        output_file_start = os.path.join(output_dir, f"p{plugin_id}")
         output_file_paths = [
-            f"{output_file_start}-{i+1}.root" for i in range(len(list_paths))
+            f"{output_file_start}-{i+1}.out" for i in range(len(list_paths))
         ]
 
     command_info = [
-        (user_event_id, list_path, output_file_path)
+        (plugin_id, list_path, output_file_path)
         for list_path, output_file_path in zip(list_paths, output_file_paths)
     ]
     return command_info
@@ -310,17 +336,17 @@ def build_command_info(user_event_id, list_paths, simulated=False):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Compile processor with new user story and run it"
+        description="Compile processor plugin and run it over data files"
     )
 
     parser.add_argument(
         "-b", "--batch", action="store_true", help="Compute using a cluster"
     )
     parser.add_argument(
-        "-u",
-        "--user_event_file",
+        "-p",
+        "--plugin_file",
         type=str,
-        help="User event file (e.g. u<id>-description.cc)",
+        help="Plugin file (e.g. p<id>-description.cc)",
     )
     parser.add_argument(
         "-s",
@@ -337,30 +363,30 @@ def main():
 
     args = parser.parse_args()
 
-    print("\n========================= Rune ===============================\n")
+    print("\n========================= Runner =============================\n")
 
-    create_symlink(args.user_event_file)
+    create_symlink(args.plugin_file)
     compiled = recompile_processor(processor_dir)
 
     if compiled:
-        user_event_id = getID(args.user_event_file)
-        user_event_description = get_description(args.user_event_file)
+        plugin_id = get_plugin_id(args.plugin_file)
+        plugin_desc = get_plugin_desc(args.plugin_file)
 
         lst_files = []
         if args.simulated_run_name is not None:
             lst_files.extend(
                 create_file_lists(
-                    mc_input_path, mc_list_path, run_name=f"{args.simulated_run_name}_"
+                    sim_input_dir, sim_list_dir, run_name=f"{args.simulated_run_name}_"
                 )
             )
-            output_file_start = os.path.join(mc_output_path, f"u{user_event_id}")
+            output_file_start = os.path.join(sim_output_dir, f"p{plugin_id}")
         else:
-            output_file_start = os.path.join(rd_output_path, f"u{user_event_id}")
+            output_file_start = os.path.join(output_dir, f"p{plugin_id}")
 
         if args.directory is not None:
             lst_files.extend(
                 create_file_lists(
-                    os.path.join(paths["datadir"], args.directory), rd_list_path
+                    os.path.join(paths.get("input_root", ""), args.directory), list_dir
                 )
             )
         elif (
@@ -369,78 +395,79 @@ def main():
             and args.simulated_run_name is None
         ):
             dirs = []
-            for item in os.listdir(paths["datadir"]):
+            for item in os.listdir(paths.get("input_root", "")):
                 if os.path.isdir(
-                    os.path.join(paths["datadir"], item)
-                ) and item.startswith("2012_W"):
-                    dirs.append(os.path.join(paths["datadir"], item))
+                    os.path.join(paths.get("input_root", ""), item)
+                ) and item.startswith("W"):
+                    dirs.append(os.path.join(paths.get("input_root", ""), item))
             for d in dirs:
                 dir_name = os.path.basename(d)
-                lst_files.extend(create_file_lists(d, rd_list_path, week=f"{dir_name}"))
+                lst_files.extend(create_file_lists(d, list_dir, week=f"{dir_name}"))
 
         if args.batch:
-            print("\n--> Rune BATCH MODE \n")
+            print("\n--> BATCH MODE \n")
             if args.simulated_run_name is not None:
                 print(f"Run name: {args.simulated_run_name}")
                 run_processor_batch(
-                    user_event_id,
+                    plugin_id,
                     lst_files,
-                    mc_output_path,
+                    sim_output_dir,
                     run_name=args.simulated_run_name,
                 )
             else:
                 print(
-                    f"Running event {user_event_id} on {len(lst_files)} files and outputing into {rd_output_path}"
+                    f"Running plugin {plugin_id} on {len(lst_files)} files,"
+                    f" outputting into {output_dir}"
                 )
-                run_processor_batch(user_event_id, lst_files, rd_output_path)
+                run_processor_batch(plugin_id, lst_files, output_dir)
         elif args.directory is not None:
-            print("\n--> Rune DIRECTORY MODE \n")
-            directory = os.path.join(paths["datadir"], args.directory)
-            print(f"\tUser event: {user_event_id}\n\tDirectory: {directory}")
-            command_info = build_command_info(user_event_id, lst_files)
+            print("\n--> DIRECTORY MODE \n")
+            directory = os.path.join(paths.get("input_root", ""), args.directory)
+            print(f"\tPlugin: {plugin_id}\n\tDirectory: {directory}")
+            command_info = build_command_info(plugin_id, lst_files)
             run_multiprocess(
-                run_Processor,
+                run_processor_job,
                 command_info,
-                desc="Processing real data with Processor",
-                unit="mDST",
-                output_path=rd_output_path,
+                desc="Processing data with processor",
+                unit="file",
+                output_path=output_dir,
             )
 
         elif args.list_path is not None:
-            print("\n--> Rune SINGLE MODE \n")
-            lst_file = os.path.join(ue_path, args.list_path)
-            run_number = get_run_number(lst_file, data=False)
+            print("\n--> SINGLE MODE \n")
+            lst_file = os.path.join(plugin_dir, args.list_path)
+            run_number = get_batch_id(lst_file, data=False)
             if run_number is not None:
-                output_file = output_file_start + f"-r{run_number}-single.root"
+                output_file = output_file_start + f"-batch_{run_number}-single.out"
             else:
-                output_file = output_file_start + f"-{user_event_description}.root"
-            run_processor_list(user_event_id, lst_file, output_file)
+                output_file = output_file_start + f"-{plugin_desc}.out"
+            run_processor_local(plugin_id, lst_file, output_file)
         elif args.simulated_run_name is not None:
-            print("\n--> Rune SIMULATION PROCESSING MODE \n")
+            print("\n--> SIMULATION PROCESSING MODE \n")
             print(f"Run name: {args.simulated_run_name}")
-            command_info = build_command_info(user_event_id, lst_files, simulated=True)
+            command_info = build_command_info(plugin_id, lst_files, simulated=True)
             run_multiprocess(
-                run_Processor,
+                run_processor_job,
                 command_info,
-                desc="Processing simulated run with Processor",
-                unit="mDST",
-                output_path=mc_output_path,
+                desc="Processing simulated data with processor",
+                unit="file",
+                output_path=sim_output_dir,
                 simulated=True,
             )
         else:
-            print("\n--> Rune ALL REAL DATA MODE \n")
-            command_info = build_command_info(user_event_id, lst_files)
+            print("\n--> ALL DATA MODE \n")
+            command_info = build_command_info(plugin_id, lst_files)
             run_multiprocess(
-                run_Processor,
+                run_processor_job,
                 command_info,
-                desc="Processing real data with Processor",
-                unit="mDST",
-                output_path=rd_output_path,
+                desc="Processing data with processor",
+                unit="file",
+                output_path=output_dir,
             )
 
-        print(f"Ran user event {user_event_id}: {user_event_description}")
+        print(f"Ran plugin {plugin_id}: {plugin_desc}")
 
-    print("\n========================= Rune ===============================\n")
+    print("\n========================= Runner =============================\n")
 
 
 if __name__ == "__main__":

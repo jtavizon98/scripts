@@ -1,1 +1,23 @@
 __pycache__/
+*.py[cod]
+*$py.class
+
+# Local hermes config (keep ~/.config/hermes/config.json private)
+config.json
+
+# Editor / OS artifacts
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Local state and caches
+.cache/
+*.log
+
+# Secret / credential files
+*.secret
+*.private
+*.key
+.env
+.env.*

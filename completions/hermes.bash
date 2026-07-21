@@ -14,7 +14,11 @@ _hermes() {
                 bring)
                     case "$prev" in
                         -a|--host_alias)
-                            COMPREPLY=($(compgen -W "remote-host project home compute-host" -- "$cur"))
+                            local hosts
+                            hosts=$(hermes --_complete-hosts 2>/dev/null)
+                            if [[ -n "$hosts" ]]; then
+                                COMPREPLY=($(compgen -W "$hosts" -- "$cur"))
+                            fi
                             return
                             ;;
                         -d|--directory)
@@ -26,12 +30,13 @@ _hermes() {
                                     break
                                 fi
                             done
-                            case "$host" in
-                                remote-host) COMPREPLY=($(compgen -W "home remotej" -- "$cur")) ;;
-                                compute-host) COMPREPLY=($(compgen -W "ptmp home myptmp" -- "$cur")) ;;
-                                project) COMPREPLY=($(compgen -W "tools_root datadir home data_root tmp" -- "$cur")) ;;
-                                home) COMPREPLY=($(compgen -W "home root" -- "$cur")) ;;
-                            esac
+                            if [[ -n "$host" ]]; then
+                                local dirs
+                                dirs=$(hermes --_complete-dirs "$host" 2>/dev/null)
+                                if [[ -n "$dirs" ]]; then
+                                    COMPREPLY=($(compgen -W "$dirs" -- "$cur"))
+                                fi
+                            fi
                             return
                             ;;
                         -l|--local_path)

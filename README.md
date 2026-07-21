@@ -31,13 +31,21 @@ commands used by their desktop environment, such as `notify-send`, `dunstify`,
   compyltex --lua paper.tex
   ```
 
-- `hermes`: Mount and manage known SSHFS locations. Bash completions are in
-  `completions/hermes.bash`.
+- `hermes`: Mount and manage known SSHFS locations. Host aliases and remote
+  paths are configured in `~/.config/hermes/config.json` (see
+  `config.example.json` for the format). Bash completions are in
+  `completions/hermes.bash` and query `hermes` itself to stay in sync with the
+  config.
 
   ```bash
-  hermes bring --host_alias home --local_path ~/mnt/root
+  # Create config from the example:
+  cp config.example.json ~/.config/hermes/config.json
+  chmod 600 ~/.config/hermes/config.json
+  # Edit to add your own hosts and directories.
+
+  hermes bring --host_alias my-desktop --local_path ~/mnt/projects
   hermes list
-  hermes drop --local_path ~/mnt/root
+  hermes drop --local_path ~/mnt/projects
   ```
 
 - `notifylib.py`: Shared notification and sound helpers. It can also send a
@@ -54,6 +62,7 @@ commands used by their desktop environment, such as `notify-send`, `dunstify`,
 - `suspend`: Lock the screen, pause media, mute audio, and suspend the system.
 - `toggle-touchpad.py`: Toggle the touchpad on X11 or Wayland.
 - `toggle_colors`: Switch the configured desktop theme between light and dark.
+  All file paths are relative to `$HOME`.
 - `volumectl`: Adjust or mute the default PipeWire audio sink.
 - `wyspr`: Record dictation, transcribe it, and deliver the result to the
   clipboard or focused application.
@@ -77,6 +86,8 @@ new application name to `NOTIFICATION_IDS` before using it with `notify_send`.
 
 The `archive/` directory contains `Rune` and `morpheus`, older utilities that
 are retained for reference but are no longer part of the active script set.
+They have been sanitised to use portable shebangs and generic placeholder
+paths; a local `paths` module is required to resolve directories at runtime.
 
 ## License
 

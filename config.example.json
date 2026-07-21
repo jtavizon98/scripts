@@ -1,0 +1,12 @@
+{
+  "hosts": {
+    "lab-server": {
+      "home": "/path/to/users/username",
+      "data": "/path/to/experiment/runs"
+    },
+    "my-desktop": {
+      "project": "/path/to/projects/analysis",
+      "scratch": "/path/to/scratch/tmp"
+    }
+  }
+}
