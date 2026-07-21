@@ -24,6 +24,7 @@ FILES = {
     "hyprlock": HOME / ".config/hypr/hyprlock.conf",
     "dunst": HOME / ".config/dunst/dunstrc",
     "zathura": HOME / ".config/zathura/zathurarc",
+    "tmux": HOME / ".config/tmux/tmux.conf",
     "powermenu": Path(__file__).resolve().with_name("powermenu-colors.rasi"),
 }
 
@@ -48,6 +49,7 @@ THEMES = {
             "nvim": ('flavour = "mocha"',),
             "hyprlock": ("macchiato.conf",),
             "zathura": ("catppuccin-macchiato",),
+            "tmux": ("mocha",),
         },
         "dunst": ("#CBA6F7", "#24273A", "#CAD3F5", "#F5A97F"),
         "powermenu": """* {
@@ -70,7 +72,7 @@ THEMES = {
         "color_scheme": "default",
         "notify": "Catppuccin Latte",
         "values": {
-            "alacritty": ("catppuccin-latte.toml", "opacity = 0.75"),
+            "alacritty": ("catppuccin-latte.toml", "opacity = 0.85"),
             "rofi": ("catppuccin-latte.rasi",),
             "nmdm": (
                 "#eff1f5",
@@ -85,6 +87,7 @@ THEMES = {
             "nvim": ('flavour = "latte"',),
             "hyprlock": ("frappe.conf",),
             "zathura": ("catppuccin-latte",),
+            "tmux": ("latte",),
         },
         "dunst": ("#8839EF", "#EFF1F5", "#4C4F69", "#FE640B"),
         "powermenu": """* {
@@ -176,6 +179,12 @@ def render_files(mode):
     )
     rendered["zathura"] = replace_one(
         rendered["zathura"], r"^include catppuccin-(?:latte|macchiato)$", f'include {theme["values"]["zathura"][0]}', "Zathura theme"
+    )
+    rendered["tmux"] = replace_one(
+        rendered["tmux"],
+        r"^(set -g @catppuccin_flavor ')[a-z]+('.*)$",
+        rf"\g<1>{theme['values']['tmux'][0]}\2",
+        "tmux theme",
     )
 
     frame, background, foreground, urgent = theme["dunst"]
@@ -278,6 +287,8 @@ def main():
         )
     if shutil.which("dunstctl"):
         subprocess.run(["dunstctl", "reload"], check=False)
+    if shutil.which("tmux"):
+        subprocess.run(["tmux", "source-file", str(FILES["tmux"])], check=False)
 
     atomic_write(STATE_FILE, f"{target}\n")
     icon = "weather-clear" if target == "light" else "weather-clear-night"
