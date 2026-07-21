@@ -63,6 +63,9 @@ commands used by their desktop environment, such as `notify-send`, `dunstify`,
 - `toggle-touchpad.py`: Toggle the touchpad on X11 or Wayland.
 - `toggle_colors`: Switch the configured desktop theme between light and dark.
   All file paths are relative to `$HOME`.
+- `tzync`: Copy or synchronize explicitly configured local directories to an
+  rclone remote. Copying never deletes remote files; synchronization always
+  shows a dry-run diff and requires interactive confirmation.
 - `volumectl`: Adjust or mute the default PipeWire audio sink.
 - `wyspr`: Record dictation, transcribe it, and deliver the result to the
   clipboard or focused application.
@@ -70,6 +73,41 @@ commands used by their desktop environment, such as `notify-send`, `dunstify`,
 
 Run any utility with `--help` for its complete argument list. `wyspr` supports
 `record` and `status` subcommands.
+
+## Tzync
+
+Install and configure [rclone](https://rclone.org/) first. Then create tzync's
+private configuration from the example:
+
+```bash
+mkdir -p ~/.config/tzync
+cp ~/.scripts/tzync.example.json ~/.config/tzync/config.json
+```
+
+Edit the named profiles so that each maps one exact local directory to one
+directory on the configured remote. Global and per-profile `exclude` arrays
+accept rclone exclude patterns. Tzync does not store rclone credentials.
+
+```bash
+tzync list
+tzync diff university-thesis
+tzync copy formal-banking
+tzync sync
+tzync sync formal-banking university-thesis
+```
+
+`copy` uploads additions and replacements immediately but leaves remote-only
+files untouched. `sync` is a one-way mirror: it may delete remote-only files,
+so it refuses non-interactive use, previews every change, and requires typing
+`sync` before it starts. With no profile arguments, `diff`, `copy`, and `sync`
+show a numbered multi-selection prompt. The preview markers are `+` for upload,
+`*` for replacement, `-` for deletion, and `!` for an error.
+
+To enable Bash completion, source the completion file from your shell setup:
+
+```bash
+source ~/.scripts/completions/tzync.bash
+```
 
 ## Powermenu
 

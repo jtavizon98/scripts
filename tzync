@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path, PurePosixPath
+
+
+CONFIG_PATH = Path.home() / ".config" / "tzync" / "config.json"
+CHANGE_LABELS = {
+    "+": "upload",
+    "*": "replace",
+    "-": "delete",
+    "!": "error",
+}
+
+
+def fail(message):
+    print(f"tzync: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def safe_remote_path(value, field):
+    if not isinstance(value, str) or not value.strip():
+        fail(f"{field} must be a non-empty string")
+    path = PurePosixPath(value)
+    if path.is_absolute() or ".." in path.parts or ":" in value:
+        fail(f"unsafe {field}: {value!r}")
+    return value.strip("/")
+
+
+def load_config(path, require_sources=True):
+    try:
+        with path.open(encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        fail(f"config file not found: {path}")
+    except (OSError, json.JSONDecodeError) as exc:
+        fail(f"cannot read {path}: {exc}")
+
+    if not isinstance(data, dict):
+        fail("config root must be an object")
+    remote = data.get("remote")
+    if not isinstance(remote, str) or not remote.strip().rstrip(":"):
+        fail("remote must be a non-empty rclone remote name")
+    remote = remote.strip().rstrip(":")
+    if ":" in remote or "/" in remote:
+        fail("remote must be a name such as 'google-drive', not a path")
+
+    base = data.get("base_destination", "")
+    if base:
+        base = safe_remote_path(base, "base_destination")
+    global_excludes = validate_excludes(data.get("exclude", []), "exclude")
+    raw_profiles = data.get("profiles")
+    if not isinstance(raw_profiles, dict) or not raw_profiles:
+        fail("profiles must be a non-empty object")
+
+    profiles = {}
+    destinations = {}
+    for name, raw in raw_profiles.items():
+        if not isinstance(name, str) or not name or any(c.isspace() for c in name):
+            fail(f"invalid profile name: {name!r}")
+        if not isinstance(raw, dict):
+            fail(f"profile {name!r} must be an object")
+        source_value = raw.get("source")
+        if not isinstance(source_value, str) or not source_value.strip():
+            fail(f"profile {name!r} requires a source")
+        source = Path(os.path.expandvars(source_value)).expanduser().resolve()
+        if require_sources and not source.is_dir():
+            fail(f"source for profile {name!r} is not a directory: {source}")
+        destination = safe_remote_path(
+            raw.get("destination"), f"destination for profile {name!r}"
+        )
+        full_destination = "/".join(part for part in (base, destination) if part)
+        if full_destination in destinations:
+            fail(
+                f"profiles {destinations[full_destination]!r} and {name!r} "
+                "have the same destination"
+            )
+        destinations[full_destination] = name
+        profiles[name] = {
+            "source": source,
+            "destination": f"{remote}:{full_destination}",
+            "exclude": global_excludes
+            + validate_excludes(raw.get("exclude", []), f"exclude for {name!r}"),
+        }
+    return profiles, remote
+
+
+def validate_excludes(value, field):
+    if not isinstance(value, list) or not all(
+        isinstance(item, str) and item for item in value
+    ):
+        fail(f"{field} must be a list of non-empty strings")
+    return value
+
+
+def require_rclone(remote):
+    if not shutil.which("rclone"):
+        fail("rclone is not installed or not in PATH")
+    result = subprocess.run(
+        ["rclone", "listremotes"], capture_output=True, text=True, check=False
+    )
+    if result.returncode:
+        fail(result.stderr.strip() or "could not list rclone remotes")
+    if f"{remote}:" not in result.stdout.splitlines():
+        fail(f"rclone remote {remote!r} is not configured")
+
+
+def select_profiles(requested, profiles):
+    if requested:
+        unknown = [name for name in requested if name not in profiles]
+        if unknown:
+            fail(f"unknown profile(s): {', '.join(unknown)}")
+        return list(dict.fromkeys(requested))
+
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        fail("profile selection requires an interactive terminal")
+    names = sorted(profiles)
+    print("Select profiles:")
+    for number, name in enumerate(names, 1):
+        profile = profiles[name]
+        print(f"  {number:>2}. {name}: {profile['source']} -> {profile['destination']}")
+    print("Enter numbers separated by spaces or commas, ranges, or 'all'.")
+    answer = input("> ").strip().lower()
+    if answer == "all":
+        return names
+    selected = []
+    try:
+        for token in answer.replace(",", " ").split():
+            if "-" in token:
+                start, end = (int(part) for part in token.split("-", 1))
+                indexes = range(start, end + 1)
+            else:
+                indexes = [int(token)]
+            for index in indexes:
+                if index < 1 or index > len(names):
+                    raise ValueError
+                if names[index - 1] not in selected:
+                    selected.append(names[index - 1])
+    except ValueError:
+        fail("invalid profile selection")
+    if not selected:
+        fail("no profiles selected")
+    return selected
+
+
+def rclone_args(operation, profile, verbose=False):
+    args = [
+        "rclone",
+        operation,
+        str(profile["source"]),
+        profile["destination"],
+        "--check-first",
+        "--stats-one-line",
+    ]
+    for pattern in profile["exclude"]:
+        args.extend(["--exclude", pattern])
+    if verbose:
+        args.append("--verbose")
+    return args
+
+
+def preview(name, profile):
+    with tempfile.NamedTemporaryFile() as report:
+        args = rclone_args("sync", profile) + [
+            "--dry-run",
+            "--combined",
+            report.name,
+            "--retries",
+            "1",
+        ]
+        result = subprocess.run(args, text=True, capture_output=True, check=False)
+        report.seek(0)
+        changes = []
+        for raw_line in report.read().decode("utf-8", errors="replace").splitlines():
+            if len(raw_line) >= 2 and raw_line[0] in CHANGE_LABELS:
+                changes.append((raw_line[0], raw_line[2:]))
+
+    print(f"\n{name}: {profile['source']} -> {profile['destination']}")
+    for marker, path in changes:
+        print(f"  {marker} {CHANGE_LABELS[marker]:<7} {path}")
+    counts = {marker: 0 for marker in CHANGE_LABELS}
+    for marker, _ in changes:
+        counts[marker] += 1
+    print(
+        "  Summary: "
+        f"{counts['+']} upload, {counts['*']} replace, "
+        f"{counts['-']} delete, {counts['!']} error"
+    )
+    if result.returncode:
+        if result.stderr.strip():
+            print(result.stderr.strip(), file=sys.stderr)
+        return False
+    return counts["!"] == 0
+
+
+def run_diff(names, profiles):
+    okay = True
+    for name in names:
+        okay = preview(name, profiles[name]) and okay
+    return 0 if okay else 1
+
+
+def run_copy(names, profiles, verbose):
+    status = 0
+    for name in names:
+        profile = profiles[name]
+        print(f"Copying {name}: {profile['source']} -> {profile['destination']}")
+        result = subprocess.run(rclone_args("copy", profile, verbose), check=False)
+        if result.returncode:
+            status = result.returncode
+    return status
+
+
+def run_sync(names, profiles, verbose):
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        fail("sync requires an interactive terminal")
+    if run_diff(names, profiles):
+        fail("preview failed; sync was not started")
+    print("\nThis will make each remote destination match its local source.")
+    if input("Type 'sync' to continue: ").strip() != "sync":
+        print("Sync cancelled.")
+        return 0
+
+    status = 0
+    for name in names:
+        profile = profiles[name]
+        print(f"\nSyncing {name}: {profile['source']} -> {profile['destination']}")
+        result = subprocess.run(
+            rclone_args("sync", profile, verbose) + ["--progress"], check=False
+        )
+        if result.returncode:
+            status = result.returncode
+            print(f"tzync: sync failed for {name!r}; stopping", file=sys.stderr)
+            break
+    return status
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        description="Safely copy and synchronize configured directories with rclone"
+    )
+    parser.add_argument(
+        "--config", type=Path, default=CONFIG_PATH, help=f"config file (default: {CONFIG_PATH})"
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    list_parser = subparsers.add_parser("list", help="list configured profiles")
+    list_parser.add_argument("--names-only", action="store_true", help=argparse.SUPPRESS)
+    for command, help_text in (
+        ("diff", "preview a one-way sync"),
+        ("copy", "copy without deleting remote files"),
+        ("sync", "interactively preview and run a one-way sync"),
+    ):
+        command_parser = subparsers.add_parser(command, help=help_text)
+        command_parser.add_argument("profiles", nargs="*", metavar="PROFILE")
+        if command in ("copy", "sync"):
+            command_parser.add_argument("-v", "--verbose", action="store_true")
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
+    profiles, remote = load_config(args.config)
+    if args.command == "list":
+        for name in sorted(profiles):
+            if args.names_only:
+                print(name)
+            else:
+                profile = profiles[name]
+                print(f"{name}: {profile['source']} -> {profile['destination']}")
+        return 0
+
+    require_rclone(remote)
+    names = select_profiles(args.profiles, profiles)
+    if args.command == "diff":
+        return run_diff(names, profiles)
+    if args.command == "copy":
+        return run_copy(names, profiles, args.verbose)
+    return run_sync(names, profiles, args.verbose)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,23 @@
+{
+  "remote": "google-drive",
+  "base_destination": "Documents",
+  "exclude": [
+    ".git/**",
+    ".venv/**",
+    "venv/**",
+    "__pycache__/**",
+    "node_modules/**",
+    "*.tmp",
+    "*.swp"
+  ],
+  "profiles": {
+    "formal-banking": {
+      "source": "~/Documents/Formal/Banking",
+      "destination": "Formal/Banking"
+    },
+    "university-thesis": {
+      "source": "~/Documents/University/Master/tesis",
+      "destination": "University/Master/tesis"
+    }
+  }
+}
