@@ -2,12 +2,6 @@
 
 Small command-line utilities and desktop helpers for a Linux workstation.
 
-These scripts are shared as a commons. You are free to study, adapt, and
-redistribute them. Please preserve attribution and share substantial
-improvements under the same terms.
-
-Licensed under the GNU General Public License version 3.
-
 ## Installation
 
 Clone the repository at `~/.scripts` so the powermenu scripts can find the
@@ -83,3 +77,11 @@ new application name to `NOTIFICATION_IDS` before using it with `notify_send`.
 
 The `archive/` directory contains `Rune` and `morpheus`, older utilities that
 are retained for reference but are no longer part of the active script set.
+
+## License
+
+These scripts are shared as a commons. You are free to study, adapt, and
+redistribute them. Please preserve attribution and share substantial
+improvements under the same terms.
+
+Licensed under the GNU General Public License version 3.
