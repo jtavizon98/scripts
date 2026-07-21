@@ -19,5 +19,10 @@ config.json
 *.secret
 *.private
 *.key
+*.pem
+*.token
+credentials*
 .env
 .env.*
+!*.example
+!*.example.*
