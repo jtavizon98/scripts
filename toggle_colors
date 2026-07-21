@@ -1,217 +1,244 @@
 #!/usr/bin/env python3
 
+import configparser
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from notifylib import notify_send
 
-alacritty_light_to_dark = [
-    (
-        r'.*#"~/\.config/alacritty/catppuccin-mocha\.toml"',
-        r'"~/.config/alacritty/catppuccin-mocha.toml"',
-    ),
-    (
-        r'.*"~/\.config/alacritty/catppuccin-latte\.toml"',
-        r'#"~/.config/alacritty/catppuccin-latte.toml"',
-    ),
-    (
-        r"opacity = \d+\.\d+",
-        "opacity = 0.85",
-    ),
-]
+HOME = Path.home()
+STATE_FILE = HOME / ".cache/theme-mode"
 
-alacritty_dark_to_light = [
-    (
-        r'"~/\.config/alacritty/catppuccin-mocha\.toml"',
-        r'#"~/.config/alacritty/catppuccin-mocha.toml"',
-    ),
-    (
-        r'#"~/\.config/alacritty/catppuccin-latte\.toml"',
-        r'"~/.config/alacritty/catppuccin-latte.toml"',
-    ),
-    (
-        r"opacity = \d+\.\d+",
-        "opacity = 0.75",
-    ),
-]
+FILES = {
+    "alacritty": HOME / ".config/alacritty/alacritty.toml",
+    "rofi": HOME / ".config/rofi/config.rasi",
+    "nvim": HOME / ".config/nvim/lua/jtavizon/plugins/colorscheme.lua",
+    "hyprlock": HOME / ".config/hypr/hyprlock.conf",
+    "dunst": HOME / ".config/dunst/dunstrc",
+    "zathura": HOME / ".config/zathura/zathurarc",
+    "powermenu": Path(__file__).resolve().with_name("powermenu-colors.rasi"),
+}
 
-rofi_light_to_dark = [
-    (
-        r'@theme "$HOME/\.local/share/rofi/themes/catppuccin-latte\.rasi"',
-        r'@theme "$HOME/.local/share/rofi/themes/catppuccin-macchiato.rasi"',
-    )
-]
-
-rofi_dark_to_light = [
-    (
-        r'@theme "$HOME/\.local/share/rofi/themes/catppuccin-macchiato\.rasi"',
-        r'@theme "$HOME/.local/share/rofi/themes/catppuccin-latte.rasi"',
-    )
-]
-
-nvim_light_to_dark = [
-    (
-        r'flavour = "latte"',
-        r'flavour = "mocha"',
-    )
-]
-
-nvim_dark_to_light = [
-    (
-        r'flavour = "mocha"',
-        r'flavour = "latte"',
-    )
-]
-
-hyprlock_light_to_dark = [
-    (
-        r"source = \$HOME/\.config/hypr/frappe\.conf",
-        r"source = $HOME/.config/hypr/macchiato.conf",
-    )
-]
-
-hyprlock_dark_to_light = [
-    (
-        r"source = \$HOME/\.config/hypr/macchiato\.conf",
-        r"source = $HOME/.config/hypr/frappe.conf",
-    )
-]
-
-dunst_light_to_dark = [
-    (
-        r'frame_color = "#8839EF"',
-        r'frame_color = "#CBA6F7"',
-    ),
-    (
-        r'    background = "#EFF1F5"',
-        r'    background = "#24273A"',
-    ),
-    (
-        r'    foreground = "#4C4F69"',
-        r'    foreground = "#CAD3F5"',
-    ),
-    (
-        r'    frame_color = "#FE640B"',
-        r'    frame_color = "#F5A97F"',
-    ),
-]
-
-dunst_dark_to_light = [
-    (
-        r'frame_color = "#CBA6F7"',
-        r'frame_color = "#8839EF"',
-    ),
-    (
-        r'    background = "#24273A"',
-        r'    background = "#EFF1F5"',
-    ),
-    (
-        r'    foreground = "#CAD3F5"',
-        r'    foreground = "#4C4F69"',
-    ),
-    (
-        r'    frame_color = "#F5A97F"',
-        r'    frame_color = "#FE640B"',
-    ),
-]
+THEMES = {
+    "dark": {
+        "gtk": "catppuccin-macchiato-pink-standard+default",
+        "color_scheme": "prefer-dark",
+        "notify": "Catppuccin Macchiato",
+        "values": {
+            "alacritty": ("catppuccin-mocha.toml", "opacity = 0.85"),
+            "rofi": ("catppuccin-macchiato.rasi",),
+            "nvim": ('flavour = "mocha"',),
+            "hyprlock": ("macchiato.conf",),
+            "zathura": ("catppuccin-macchiato",),
+        },
+        "dunst": ("#CBA6F7", "#24273A", "#CAD3F5", "#F5A97F"),
+        "powermenu": """* {
+    base: #24273aff;
+    surface: #363a4fff;
+    text: #cad3f5ff;
+    accent: #c6a0f6ff;
+    accent-text: #24273aff;
+}
+""",
+    },
+    "light": {
+        "gtk": "catppuccin-latte-pink-standard+default",
+        "color_scheme": "default",
+        "notify": "Catppuccin Latte",
+        "values": {
+            "alacritty": ("catppuccin-latte.toml", "opacity = 0.75"),
+            "rofi": ("catppuccin-latte.rasi",),
+            "nvim": ('flavour = "latte"',),
+            "hyprlock": ("frappe.conf",),
+            "zathura": ("catppuccin-latte",),
+        },
+        "dunst": ("#8839EF", "#EFF1F5", "#4C4F69", "#FE640B"),
+        "powermenu": """* {
+    base: #eff1f5ff;
+    surface: #ccd0daff;
+    text: #4c4f69ff;
+    accent: #8839efff;
+    accent-text: #eff1f5ff;
+}
+""",
+    },
+}
 
 
-config_file_path = "~/.config"
-alacritty_file_path = os.path.join(config_file_path, "alacritty/alacritty.toml")
-rofi_file_path = os.path.join(config_file_path, "rofi/config.rasi")
-nvim_file_path = os.path.join(
-    config_file_path, "nvim/lua/jtavizon/plugins/colorscheme.lua"
-)
-hyprlock_file_path = os.path.join(config_file_path, "hypr/hyprlock.conf")
-dunst_file_path = os.path.join(config_file_path, "dunst/dunstrc")
-
-
-def notify_theme(theme):
-    icon = "weather-clear" if "Light" in theme else "weather-clear-night"
-    notify_send("toggle-colors", theme, icon=icon)
-
-
-def notify_error(message):
-    notify_send("toggle-colors", message, icon="dialog-error", urgency="critical")
-
-
-def edit_template_file(file_path, edits_list: list, encoding="utf-8"):
-    with open(file_path, "r", encoding=encoding) as template_file:
-        content = template_file.read()
-
-    for edit_key, edit_value in edits_list:
-        content = re.sub(edit_key, edit_value, content)
+def replace_one(content, pattern, replacement, name):
+    content, count = re.subn(pattern, replacement, content, flags=re.MULTILINE)
+    if count != 1:
+        raise ValueError(f"expected one {name} setting, found {count}")
     return content
 
 
-def main():
+def replace_count(content, pattern, replacement, expected, name):
+    content, count = re.subn(pattern, replacement, content, flags=re.MULTILINE)
+    if count != expected:
+        raise ValueError(f"expected {expected} {name} settings, found {count}")
+    return content
+
+
+def render_files(mode):
+    theme = THEMES[mode]
+    rendered = {name: path.read_text() for name, path in FILES.items()}
+
+    active_imports = re.findall(
+        r'^\s*"~/\.config/alacritty/catppuccin-(?:mocha|latte)\.toml"$',
+        rendered["alacritty"],
+        flags=re.MULTILINE,
+    )
+    if len(active_imports) != 1:
+        raise ValueError(f"expected one active Alacritty theme, found {len(active_imports)}")
+    for flavour in ("mocha", "latte"):
+        active = flavour in theme["values"]["alacritty"][0]
+        line = f'"~/.config/alacritty/catppuccin-{flavour}.toml"'
+        rendered["alacritty"] = replace_one(
+            rendered["alacritty"],
+            rf'^\s*#?"~/\.config/alacritty/catppuccin-{flavour}\.toml"$',
+            line if active else f"#{line}",
+            f"Alacritty {flavour} import",
+        )
+    rendered["alacritty"] = replace_one(
+        rendered["alacritty"],
+        r"^opacity = [0-9.]+$",
+        theme["values"]["alacritty"][1],
+        "Alacritty opacity",
+    )
+    rendered["rofi"] = replace_one(
+        rendered["rofi"], r"catppuccin-(?:latte|macchiato)\.rasi", theme["values"]["rofi"][0], "Rofi theme"
+    )
+    rendered["nvim"] = replace_one(
+        rendered["nvim"], r'flavour = "(?:latte|mocha)"', theme["values"]["nvim"][0], "Neovim theme"
+    )
+    rendered["hyprlock"] = replace_one(
+        rendered["hyprlock"], r"(?:frappe|macchiato)\.conf", theme["values"]["hyprlock"][0], "Hyprlock theme"
+    )
+    rendered["zathura"] = replace_one(
+        rendered["zathura"], r"^include catppuccin-(?:latte|macchiato)$", f'include {theme["values"]["zathura"][0]}', "Zathura theme"
+    )
+
+    frame, background, foreground, urgent = theme["dunst"]
+    rendered["dunst"] = replace_one(
+        rendered["dunst"],
+        r'^    frame_color = "#(?:CBA6F7|8839EF)"$',
+        f'    frame_color = "{frame}"',
+        "Dunst frame",
+    )
+    rendered["dunst"] = replace_count(
+        rendered["dunst"],
+        r'^    background = "#[0-9A-Fa-f]{6}"$',
+        f'    background = "{background}"',
+        3,
+        "Dunst background",
+    )
+    rendered["dunst"] = replace_count(
+        rendered["dunst"],
+        r'^    foreground = "#[0-9A-Fa-f]{6}"$',
+        f'    foreground = "{foreground}"',
+        3,
+        "Dunst foreground",
+    )
+    rendered["dunst"] = replace_one(
+        rendered["dunst"],
+        r'^    frame_color = "#(?:F5A97F|FE640B)"$',
+        f'    frame_color = "{urgent}"',
+        "Dunst urgent frame",
+    )
+    rendered["powermenu"] = theme["powermenu"]
+    return rendered
+
+
+def render_gtk(path, theme_name):
+    parser = configparser.ConfigParser()
+    if path.exists():
+        parser.read(path)
+    if not parser.has_section("Settings"):
+        parser.add_section("Settings")
+    parser.set("Settings", "gtk-theme-name", theme_name)
+    with tempfile.SpooledTemporaryFile(mode="w+") as output:
+        parser.write(output, space_around_delimiters=False)
+        output.seek(0)
+        return output.read().rstrip() + "\n"
+
+
+def atomic_write(path, content):
+    if path.is_symlink():
+        path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        alacritty_absolute_path = os.path.expanduser(alacritty_file_path)
-        with open(alacritty_absolute_path, "r", encoding="utf-8") as config_file:
-            content = config_file.read()
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w") as output:
+            output.write(content)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
-        light_to_dark_found = re.search(alacritty_light_to_dark[0][0], content)
 
-        file_paths = [
-            alacritty_absolute_path,
-            os.path.expanduser(rofi_file_path),
-            os.path.expanduser(nvim_file_path),
-            os.path.expanduser(hyprlock_file_path),
-            os.path.expanduser(dunst_file_path),
-        ]
+def current_mode():
+    if STATE_FILE.exists():
+        mode = STATE_FILE.read_text().strip()
+        if mode in THEMES:
+            return mode
+    return "light" if "catppuccin-latte.rasi" in FILES["rofi"].read_text() else "dark"
 
-        edit_contents = []
-        if light_to_dark_found:
-            edits = [
-                alacritty_light_to_dark,
-                rofi_light_to_dark,
-                nvim_light_to_dark,
-                hyprlock_light_to_dark,
-                dunst_light_to_dark,
-            ]
-            for edit, file_path in zip(edits, file_paths):
-                edit_contents.append(edit_template_file(file_path, edit))
-            theme = "Catppuccin-Macchiato-Standard-Pink-Dark"
-        else:
-            edits = [
-                alacritty_dark_to_light,
-                rofi_dark_to_light,
-                nvim_dark_to_light,
-                hyprlock_dark_to_light,
-                dunst_dark_to_light,
-            ]
-            for edit, file_path in zip(edits, file_paths):
-                edit_contents.append(edit_template_file(file_path, edit))
-            theme = "Catppuccin-Latte-Standard-Pink-Light"
 
-        for edited_content, file_path in zip(edit_contents, file_paths):
-            with open(
-                os.path.expanduser(file_path), "w", encoding="utf-8"
-            ) as config_file:
-                config_file.write(edited_content)
+def main():
+    target = "light" if current_mode() == "dark" else "dark"
+    theme = THEMES[target]
+    rendered = render_files(target)
+    gtk_paths = [
+        HOME / ".config/gtk-3.0/settings.ini",
+        HOME / ".config/gtk-4.0/settings.ini",
+    ]
+    for path in gtk_paths:
+        rendered[str(path)] = render_gtk(path, theme["gtk"])
 
-        subprocess.run(["dunstctl", "reload"], capture_output=True)
-        import time
-        time.sleep(0.5)
-        gtk3_dir = os.path.expanduser("~/.config/gtk-3.0")
-        gtk4_dir = os.path.expanduser("~/.config/gtk-4.0")
-        os.makedirs(gtk3_dir, exist_ok=True)
-        os.makedirs(gtk4_dir, exist_ok=True)
+    for name, content in rendered.items():
+        path = FILES[name] if name in FILES else Path(name)
+        atomic_write(path, content)
 
-        gtk_settings = f"[Settings]\ngtk-theme-name={theme}\n"
-        for d in (gtk3_dir, gtk4_dir):
-            with open(os.path.join(d, "settings.ini"), "w", encoding="utf-8") as f:
-                f.write(gtk_settings)
+    if shutil.which("gsettings"):
+        subprocess.run(
+            ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", theme["gtk"]],
+            check=True,
+        )
+        subprocess.run(
+            [
+                "gsettings",
+                "set",
+                "org.gnome.desktop.interface",
+                "color-scheme",
+                theme["color_scheme"],
+            ],
+            check=True,
+        )
+    if shutil.which("dunstctl"):
+        subprocess.run(["dunstctl", "reload"], check=False)
 
-        notify_theme(theme)
-
-    except Exception as e:
-        notify_error(f"Theme toggle failed: {e}")
-        sys.exit(1)
+    atomic_write(STATE_FILE, f"{target}\n")
+    icon = "weather-clear" if target == "light" else "weather-clear-night"
+    notify_send("toggle-colors", theme["notify"], icon=icon)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        notify_send(
+            "toggle-colors",
+            f"Theme toggle failed: {error}",
+            icon="dialog-error",
+            urgency="critical",
+        )
+        raise SystemExit(1)

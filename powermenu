@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+
+set -u
+
+theme="$HOME/.scripts/powermenu.rasi"
+
+choose() {
+    printf '%s\n' \
+        '󰌾  Lock' \
+        '  Suspend' \
+        '󰍃  Log out' \
+        '󰜉  Restart' \
+        '󰐥  Shut down' |
+        rofi -dmenu -i -p "$(hostname)" -mesg "Uptime: $(uptime -p)" -theme "$theme"
+}
+
+confirm() {
+    printf 'No\nYes\n' |
+        rofi -dmenu -i -p 'Confirm' -mesg "$1?" -theme "$theme" |
+        grep -qx 'Yes'
+}
+
+case "$(choose)" in
+    *Lock)
+        if command -v hyprlock >/dev/null; then
+            hyprlock
+        elif command -v betterlockscreen >/dev/null; then
+            betterlockscreen -l dimblur
+        elif command -v i3lock >/dev/null; then
+            i3lock
+        fi
+        ;;
+    *Suspend)
+        confirm 'Suspend' && "$HOME/.scripts/suspend"
+        ;;
+    *'Log out')
+        confirm 'Log out' && qtile cmd-obj -o cmd -f shutdown
+        ;;
+    *Restart)
+        confirm 'Restart' && systemctl reboot
+        ;;
+    *'Shut down')
+        confirm 'Shut down' && systemctl poweroff
+        ;;
+esac

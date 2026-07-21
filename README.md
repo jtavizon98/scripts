@@ -4,7 +4,7 @@ Small command-line utilities and desktop helpers for a Linux workstation.
 
 ## Installation
 
-Clone the repository at `~/.scripts` so the powermenu scripts can find the
+Clone the repository at `~/.scripts` so scripts can find their supporting
 shared suspend helper, then add it to `PATH`:
 
 ```bash
@@ -64,8 +64,8 @@ Run any utility with `--help` for its complete argument list. `wyspr` supports
 
 ## Powermenu
 
-`powermenu/` contains six Rofi powermenu layouts and shared color/font assets.
-Each layout has its own `powermenu.sh` and style files.
+`powermenu` is a Rofi-based session and power control menu. Its palette follows
+the light/dark mode selected by `toggle_colors`.
 
 ## Notifications
 
