@@ -1,3 +1,6 @@
+import argparse
+
+
 NOTIFICATION_IDS = {
     "volumectl": 9993,
     "pylight": 9994,
@@ -54,3 +57,31 @@ def play_sound(sound_id="audio-volume-change", description="changeVolume"):
         stderr=subprocess.DEVNULL,
         check=False,
     )
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Send a desktop notification")
+    parser.add_argument("app_name", choices=sorted(NOTIFICATION_IDS))
+    parser.add_argument("message")
+    parser.add_argument("--body")
+    parser.add_argument("--hint")
+    parser.add_argument("--icon")
+    parser.add_argument("--timeout", type=int, default=2000)
+    parser.add_argument("--urgency", choices=("low", "normal", "critical"), default="low")
+    parser.add_argument("--value", type=int)
+    args = parser.parse_args()
+
+    notify_send(
+        args.app_name,
+        args.message,
+        value=args.value,
+        hint=args.hint,
+        icon=args.icon,
+        timeout=args.timeout,
+        urgency=args.urgency,
+        body=args.body,
+    )
+
+
+if __name__ == "__main__":
+    main()

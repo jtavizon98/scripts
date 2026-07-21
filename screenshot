@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 result=$(grim -g "$(slurp)" - | swappy -f - 2>&1)
 if [ $? -ne 0 ]; then
-    notify-send -a screenshot -u critical -i dialog-error 'Screenshot failed'
+    script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+    python3 "$script_dir/notifylib.py" screenshot 'Screenshot failed' \
+        --icon dialog-error --urgency critical
 fi

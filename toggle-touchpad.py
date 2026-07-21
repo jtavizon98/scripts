@@ -5,6 +5,9 @@ import subprocess
 import sys
 import signal
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from notifylib import notify_send
+
 PID_FILE = "/tmp/touchpad-grab.pid"
 
 
@@ -121,16 +124,12 @@ def start_grab_process(device_path):
 
 
 def notify_touchpad(enabled):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from notifylib import notify_send
     icon = "input-touchpad-on" if enabled else "input-touchpad-off"
     message = "Touchpad on" if enabled else "Touchpad off"
     notify_send("toggle-touchpad", message, icon=icon)
 
 
 def notify_error(message):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from notifylib import notify_send
     notify_send("toggle-touchpad", message, icon="dialog-error", urgency="critical")
 
 
