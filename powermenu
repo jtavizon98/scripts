@@ -5,13 +5,28 @@ set -u
 theme="$HOME/.scripts/powermenu.rasi"
 
 choose() {
+    local days hours minutes seconds uptime
+    read -r seconds _ < /proc/uptime
+    seconds="${seconds%%.*}"
+    days=$((seconds / 86400))
+    hours=$((seconds % 86400 / 3600))
+    minutes=$((seconds % 3600 / 60))
+
+    uptime=""
+    ((days > 0)) && uptime="${days} d"
+    ((hours > 0)) && uptime="${uptime:+$uptime, }${hours} h"
+    if ((minutes > 0)) || [[ -z "$uptime" ]]; then
+        uptime="${uptime:+$uptime, }${minutes} min"
+    fi
     printf '%s\n' \
         '󰌾  Lock' \
         '  Suspend' \
         '󰍃  Log out' \
         '󰜉  Restart' \
-        '󰐥  Shut down' |
-        rofi -dmenu -i -p "$(hostname)" -mesg "Uptime: $(uptime -p)" -theme "$theme"
+        '󰐥  Poweroff' |
+        rofi -dmenu -i -p "$(hostname)" \
+            -theme-str "textbox-prompt-colon { str: \"Uptime: $uptime\"; }" \
+            -theme "$theme"
 }
 
 confirm() {
@@ -39,7 +54,7 @@ case "$(choose)" in
     *Restart)
         confirm 'Restart' && systemctl reboot
         ;;
-    *'Shut down')
-        confirm 'Shut down' && systemctl poweroff
+    *Poweroff)
+        confirm 'Poweroff' && systemctl poweroff
         ;;
 esac

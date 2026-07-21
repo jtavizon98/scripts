@@ -13,39 +13,43 @@ configuration {
 window {
     location: center;
     anchor: center;
-    width: 680px;
+    width: 760px;
     padding: 18px;
     border: 2px;
     border-radius: 12px;
-    border-color: @accent;
+    border-color: @border;
     background-color: @base;
 }
 
 mainbox {
     spacing: 14px;
-    children: [ inputbar, message, listview ];
+    children: [ inputbar, listview ];
 }
 
 inputbar {
-    padding: 10px 14px;
-    border-radius: 8px;
-    background-color: @surface;
-    children: [ prompt ];
+    spacing: 10px;
+    children: [ prompt, textbox-prompt-colon ];
 }
 
 prompt {
-    horizontal-align: 0.5;
-    text-color: @accent;
-}
-
-message {
-    padding: 8px;
+    expand: false;
+    width: 33%;
+    padding: 11px 14px;
     border-radius: 8px;
-    background-color: @surface;
+    background-color: @host;
+    text-color: @host-text;
+    horizontal-align: 0.5;
+    font: "UbuntuMono Nerd Font 17";
 }
 
-textbox {
+textbox-prompt-colon {
+    expand: true;
+    padding: 11px 14px;
+    border-radius: 8px;
+    background-color: @uptime;
+    text-color: @uptime-text;
     horizontal-align: 0.5;
+    font: "UbuntuMono Nerd Font 17";
 }
 
 listview {
@@ -58,14 +62,18 @@ listview {
 element {
     padding: 14px 8px;
     border-radius: 8px;
-    background-color: @surface;
+    background-color: @option;
 }
 
 element-text {
     horizontal-align: 0.5;
+    text-color: @option-text;
 }
 
 element selected {
-    background-color: @accent;
-    text-color: @accent-text;
+    background-color: @selection;
+}
+
+element selected element-text {
+    text-color: @selected-text;
 }

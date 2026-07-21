@@ -19,6 +19,7 @@ STATE_FILE = HOME / ".cache/theme-mode"
 FILES = {
     "alacritty": HOME / ".config/alacritty/alacritty.toml",
     "rofi": HOME / ".config/rofi/config.rasi",
+    "nmdm": HOME / ".config/rofi/nmdm.rasi",
     "nvim": HOME / ".config/nvim/lua/jtavizon/plugins/colorscheme.lua",
     "hyprlock": HOME / ".config/hypr/hyprlock.conf",
     "dunst": HOME / ".config/dunst/dunstrc",
@@ -34,6 +35,16 @@ THEMES = {
         "values": {
             "alacritty": ("catppuccin-mocha.toml", "opacity = 0.85"),
             "rofi": ("catppuccin-macchiato.rasi",),
+            "nmdm": (
+                "#24273a",
+                "#24273a",
+                "#f5bde6",
+                "#24273a",
+                "#8aadf4",
+                "#cad3f5",
+                "#ed8796",
+                "#6e738d",
+            ),
             "nvim": ('flavour = "mocha"',),
             "hyprlock": ("macchiato.conf",),
             "zathura": ("catppuccin-macchiato",),
@@ -41,10 +52,16 @@ THEMES = {
         "dunst": ("#CBA6F7", "#24273A", "#CAD3F5", "#F5A97F"),
         "powermenu": """* {
     base: #24273aff;
-    surface: #363a4fff;
     text: #cad3f5ff;
-    accent: #c6a0f6ff;
-    accent-text: #24273aff;
+    border: #f5bde6ff;
+    host: #8aadf4ff;
+    host-text: #181926ff;
+    uptime: #a6da95ff;
+    uptime-text: #181926ff;
+    option: #939ab7ff;
+    option-text: #181926ff;
+    selection: #c6a0f6ff;
+    selected-text: #181926ff;
 }
 """,
     },
@@ -55,6 +72,16 @@ THEMES = {
         "values": {
             "alacritty": ("catppuccin-latte.toml", "opacity = 0.75"),
             "rofi": ("catppuccin-latte.rasi",),
+            "nmdm": (
+                "#eff1f5",
+                "#eff1f5",
+                "#ea76cb",
+                "#eff1f5",
+                "#1e66f5",
+                "#4c4f69",
+                "#d20f39",
+                "#9ca0b0",
+            ),
             "nvim": ('flavour = "latte"',),
             "hyprlock": ("frappe.conf",),
             "zathura": ("catppuccin-latte",),
@@ -62,10 +89,16 @@ THEMES = {
         "dunst": ("#8839EF", "#EFF1F5", "#4C4F69", "#FE640B"),
         "powermenu": """* {
     base: #eff1f5ff;
-    surface: #ccd0daff;
     text: #4c4f69ff;
-    accent: #8839efff;
-    accent-text: #eff1f5ff;
+    border: #ea76cbff;
+    host: #1e66f5ff;
+    host-text: #eff1f5ff;
+    uptime: #40a02bff;
+    uptime-text: #eff1f5ff;
+    option: #7c7f93ff;
+    option-text: #eff1f5ff;
+    selection: #8839efff;
+    selected-text: #eff1f5ff;
 }
 """,
     },
@@ -115,6 +148,26 @@ def render_files(mode):
     rendered["rofi"] = replace_one(
         rendered["rofi"], r"catppuccin-(?:latte|macchiato)\.rasi", theme["values"]["rofi"][0], "Rofi theme"
     )
+    nmdm_values = theme["values"]["nmdm"]
+    for setting, value in zip(
+        (
+            "bg-col",
+            "bg-col-light",
+            "border-col",
+            "selected-col",
+            "blue",
+            "fg-col",
+            "fg-col2",
+            "grey",
+        ),
+        nmdm_values,
+    ):
+        rendered["nmdm"] = replace_one(
+            rendered["nmdm"],
+            rf"^(    {setting}:)\s+#[0-9A-Fa-f]{{6}};$",
+            rf"\1 {value};",
+            f"NetworkManager Rofi {setting}",
+        )
     rendered["nvim"] = replace_one(
         rendered["nvim"], r'flavour = "(?:latte|mocha)"', theme["values"]["nvim"][0], "Neovim theme"
     )

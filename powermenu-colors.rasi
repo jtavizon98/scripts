@@ -1,7 +1,13 @@
 * {
     base: #24273aff;
-    surface: #363a4fff;
     text: #cad3f5ff;
-    accent: #c6a0f6ff;
-    accent-text: #24273aff;
+    border: #f5bde6ff;
+    host: #8aadf4ff;
+    host-text: #181926ff;
+    uptime: #a6da95ff;
+    uptime-text: #181926ff;
+    option: #939ab7ff;
+    option-text: #181926ff;
+    selection: #c6a0f6ff;
+    selected-text: #181926ff;
 }
