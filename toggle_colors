@@ -35,7 +35,7 @@ THEMES = {
         "notify": "Catppuccin Macchiato",
         "values": {
             "alacritty": ("catppuccin-mocha.toml", "opacity = 0.85"),
-            "rofi": ("catppuccin-macchiato.rasi",),
+            "rofi": ("catppuccin-macchiato",),
             "nmdm": (
                 "#24273a",
                 "#24273a",
@@ -74,7 +74,7 @@ THEMES = {
         "notify": "Catppuccin Latte",
         "values": {
             "alacritty": ("catppuccin-latte.toml", "opacity = 0.85"),
-            "rofi": ("catppuccin-latte.rasi",),
+            "rofi": ("catppuccin-latte",),
             "nmdm": (
                 "#eff1f5",
                 "#eff1f5",
@@ -151,7 +151,10 @@ def render_files(mode):
         "Alacritty opacity",
     )
     rendered["rofi"] = replace_one(
-        rendered["rofi"], r"catppuccin-(?:latte|macchiato)\.rasi", theme["values"]["rofi"][0], "Rofi theme"
+        rendered["rofi"],
+        r'^@theme\s+"(?:\$HOME/\.local/share/rofi/themes/)?catppuccin-(?:latte|macchiato)(?:\.rasi)?"$',
+        f'@theme "{theme["values"]["rofi"][0]}"',
+        "Rofi theme",
     )
     nmdm_values = theme["values"]["nmdm"]
     for setting, value in zip(
@@ -257,7 +260,7 @@ def current_mode():
         mode = STATE_FILE.read_text().strip()
         if mode in THEMES:
             return mode
-    return "light" if "catppuccin-latte.rasi" in FILES["rofi"].read_text() else "dark"
+    return "light" if "catppuccin-latte" in FILES["rofi"].read_text() else "dark"
 
 
 def main():
