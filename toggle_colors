@@ -48,7 +48,6 @@ THEMES = {
             ),
             "nvim": ('flavour = "mocha"',),
             "hyprlock": ("macchiato.conf",),
-            "zathura": ("catppuccin-macchiato",),
             "tmux": ("mocha",),
         },
         "dunst": ("#CBA6F7", "#24273A", "#CAD3F5", "#F5A97F"),
@@ -88,7 +87,6 @@ THEMES = {
             ),
             "nvim": ('flavour = "latte"',),
             "hyprlock": ("frappe.conf",),
-            "zathura": ("catppuccin-latte",),
             "tmux": ("latte",),
         },
         "dunst": ("#8839EF", "#EFF1F5", "#4C4F69", "#FE640B"),
@@ -182,7 +180,10 @@ def render_files(mode):
         rendered["hyprlock"], r"(?:frappe|macchiato)\.conf", theme["values"]["hyprlock"][0], "Hyprlock theme"
     )
     rendered["zathura"] = replace_one(
-        rendered["zathura"], r"^include catppuccin-(?:latte|macchiato)$", f'include {theme["values"]["zathura"][0]}', "Zathura theme"
+        rendered["zathura"],
+        r"^set recolor (?:true|false)$",
+        f'set recolor {"true" if mode == "dark" else "false"}',
+        "Zathura recolor",
     )
     rendered["tmux"] = replace_one(
         rendered["tmux"],
