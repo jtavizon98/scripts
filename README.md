@@ -67,12 +67,10 @@ commands used by their desktop environment, such as `notify-send`, `dunstify`,
   rclone remote. Copying never deletes remote files; synchronization always
   shows a dry-run diff and requires interactive confirmation.
 - `volumectl`: Adjust or mute the default PipeWire audio sink.
-- `wyspr`: Record dictation, transcribe it, and deliver the result to the
-  clipboard or focused application.
+- `wyspr` has moved to its standalone repository at `~/.software/wyspr`.
 - `uncertainty.py`: Python helpers for estimating statistical uncertainties.
 
-Run any utility with `--help` for its complete argument list. `wyspr` supports
-`record` and `status` subcommands.
+Run any utility with `--help` for its complete argument list.
 
 ## Tzync
 
