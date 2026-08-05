@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+
+"""Keep the thread back to the host and node where work was left.
+
+Round-robin SSH aliases resolve to a different node on every connection, while
+tmux sessions and long-running jobs stay on one node. Connection multiplexing
+pins the node only while the control master lives, and powering off a laptop
+kills the master regardless of ControlPersist. Ariadne records which node an
+alias landed on and which tmux sessions were left there, so the session can be
+found again.
+
+Hosts are discovered from the SSH configuration itself; nothing is hardcoded.
+"""
+
+import argparse
+import glob
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+USER_CONFIG = Path.home() / ".ssh" / "config"
+SYSTEM_CONFIG = Path("/etc/ssh/ssh_config")
+STATE_DIR = (
+    Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "ariadne"
+)
+PATTERN_CHARS = "*?!"
+MAX_INCLUDE_DEPTH = 16
+
+# Asked in one round trip: the node, then the tmux session names.
+PROBE = (
+    "hostname -f 2>/dev/null || hostname; "
+    "tmux ls 2>/dev/null | cut -d: -f1 | paste -sd,"
+)
+
+
+def parse_config(path, seen=None, aliases=None, depth=0):
+    """Collect literal Host aliases from an SSH config, following Include."""
+    seen = set() if seen is None else seen
+    aliases = [] if aliases is None else aliases
+
+    resolved = os.path.realpath(os.path.expanduser(str(path)))
+    if resolved in seen or depth > MAX_INCLUDE_DEPTH or not os.path.isfile(resolved):
+        return aliases
+    seen.add(resolved)
+
+    try:
+        with open(resolved, "r", encoding="utf-8", errors="replace") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return aliases
+
+    for raw in lines:
+        line = raw.split("#", 1)[0].strip().replace("=", " ", 1)
+        if not line:
+            continue
+        parts = line.split()
+        keyword = parts[0].lower()
+        if keyword == "include":
+            for pattern in parts[1:]:
+                pattern = os.path.expanduser(pattern)
+                if not os.path.isabs(pattern):
+                    pattern = str(Path.home() / ".ssh" / pattern)
+                for included in sorted(glob.glob(pattern)):
+                    parse_config(included, seen, aliases, depth + 1)
+        elif keyword == "host":
+            for token in parts[1:]:
+                if not any(char in token for char in PATTERN_CHARS):
+                    aliases.append(token)
+
+    return aliases
+
+
+def configured_aliases():
+    aliases = parse_config(USER_CONFIG) + parse_config(SYSTEM_CONFIG)
+    return list(dict.fromkeys(aliases))
+
+
+def ssh_settings(alias):
+    """Resolved settings for an alias, straight from ssh -G.
+
+    ssh -G applies Match blocks, canonicalization and Include for free, so it is
+    the authority on what an alias means. It exits 0 even for an unknown alias,
+    which is why it cannot be used to enumerate hosts.
+    """
+    result = subprocess.run(
+        ["ssh", "-G", alias], capture_output=True, text=True, check=False
+    )
+    settings = {}
+    for line in result.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        if key and key not in settings:
+            settings[key] = value
+    return settings
+
+
+def log_path(alias):
+    return STATE_DIR / f"{alias}.log"
+
+
+def recorded_aliases():
+    if not STATE_DIR.is_dir():
+        return []
+    return sorted(path.stem for path in STATE_DIR.glob("*.log"))
+
+
+def last_record(alias):
+    """Timestamp, node and sessions from the last record, or None."""
+    path = log_path(alias)
+    if not path.is_file():
+        return None
+    try:
+        lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line]
+    except OSError:
+        return None
+    if not lines:
+        return None
+    fields = lines[-1].split("\t")
+    fields += [""] * (3 - len(fields))
+    return {"time": fields[0], "node": fields[1], "sessions": fields[2]}
+
+
+def known_hosts():
+    """Every host worth tracking: multiplexed in the config, or already used.
+
+    A host without ControlMaster has no controlpath in ssh -G output at all,
+    which filters out plain hosts without any special-casing. Hosts that come
+    from Match patterns rather than literal Host lines cannot be enumerated, so
+    anything already recorded is included too.
+    """
+    hosts = [alias for alias in configured_aliases() if ssh_settings(alias).get("controlpath")]
+    for alias in recorded_aliases():
+        if alias not in hosts:
+            hosts.append(alias)
+    return hosts
+
+
+def pinned_option(alias):
+    """['-o', 'HostName=<node>'] when a master is live on the recorded node.
+
+    ControlPath hashes the hostname, so a connection pinned to a specific node
+    uses a different socket than the plain alias. Without preferring the pinned
+    socket, probing breaks right after reconnecting with --last.
+    """
+    record = last_record(alias)
+    if not record or not record["node"]:
+        return []
+    option = f"HostName={record['node']}"
+    if master_running(alias, ["-o", option]):
+        return ["-o", option]
+    return []
+
+
+def master_running(alias, options=None):
+    """Whether a control master is live. Talks to the local socket only."""
+    command = ["ssh", "-O", "check"] + (options or []) + [alias]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    return result.returncode == 0
+
+
+def probe(alias):
+    """Node and tmux sessions over the existing master, or None.
+
+    BatchMode makes a dead master fail immediately instead of blocking on a
+    password or 2FA prompt.
+    """
+    command = (
+        ["ssh", "-o", "BatchMode=yes"] + pinned_option(alias) + [alias, PROBE]
+    )
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return None
+    lines = result.stdout.splitlines()
+    node = lines[0].strip() if lines else ""
+    sessions = lines[1].strip() if len(lines) > 1 else ""
+    if not node:
+        return None
+    return {"node": node, "sessions": sessions}
+
+
+def record_session(alias, quiet=False):
+    found = probe(alias)
+    if found is None:
+        print(
+            f"No live connection to '{alias}' (run: ariadne connect {alias})",
+            file=sys.stderr,
+        )
+        return False
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    with open(log_path(alias), "a", encoding="utf-8") as fh:
+        fh.write(f"{stamp}\t{found['node']}\t{found['sessions']}\n")
+    if not quiet:
+        sessions = found["sessions"] or "none"
+        print(f"Recorded {alias} on {found['node']} (sessions: {sessions})")
+    return True
+
+
+def show_host(alias):
+    record = last_record(alias)
+    state = "up" if master_running(alias, pinned_option(alias)) else "down"
+    if record is None:
+        print(f"Nothing recorded for '{alias}' yet (run: ariadne connect {alias})")
+        print(f"master     {state}")
+        return
+    print(f"host       {alias}")
+    print(f"last seen  {record['time']}")
+    print(f"node       {record['node']}")
+    print(f"sessions   {record['sessions'] or 'none'}")
+    print(f"master     {state}")
+
+
+def list_hosts():
+    hosts = known_hosts()
+    if not hosts:
+        print("No multiplexed hosts found in the SSH configuration.")
+        print("Add ControlMaster and ControlPath to a host to track it.")
+        return
+    rows = [("HOST", "NODE", "LAST SEEN", "SESSIONS", "MASTER")]
+    for alias in hosts:
+        record = last_record(alias)
+        state = "up" if master_running(alias, pinned_option(alias)) else "down"
+        if record is None:
+            rows.append((alias, "-", "-", "-", state))
+        else:
+            rows.append(
+                (
+                    alias,
+                    record["node"],
+                    record["time"],
+                    record["sessions"] or "none",
+                    state,
+                )
+            )
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    for row in rows:
+        cells = [cell.ljust(widths[i]) for i, cell in enumerate(row)]
+        print("  ".join(cells).rstrip())
+
+
+def connect(alias, use_last):
+    if use_last:
+        record = last_record(alias)
+        if record is None or not record["node"]:
+            print(f"Nothing recorded for '{alias}', cannot use --last", file=sys.stderr)
+            sys.exit(1)
+        node = record["node"]
+        # Override only the hostname and keep the alias, so User, ProxyJump and
+        # the rest of its configuration still apply. Connecting to user@node
+        # directly drops ProxyJump on gateway-protected hosts and hangs.
+        print(f"Connecting to {node} via {alias}")
+        # execvp does not flush Python's buffers, so anything printed above is
+        # lost when stdout is not a terminal.
+        sys.stdout.flush()
+        os.execvp("ssh", ["ssh", "-o", f"HostName={node}", alias])
+
+    options = pinned_option(alias)
+    if not options and not master_running(alias):
+        # Authenticate once; this is the only prompt.
+        subprocess.run(["ssh", alias, "true"], check=False)
+    record_session(alias, quiet=True)
+    sys.stdout.flush()
+    os.execvp("ssh", ["ssh"] + options + [alias])
+
+
+def resolve_alias(alias):
+    alias = alias or os.environ.get("ARIADNE_HOST", "")
+    if not alias:
+        print(
+            "No host given; pass an alias or set ARIADNE_HOST", file=sys.stderr
+        )
+        sys.exit(2)
+    return alias
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Record where multiplexed SSH sessions were left"
+    )
+    subparsers = parser.add_subparsers(dest="mode")
+
+    subparsers.add_parser("list", help="Overview of every known host")
+
+    show_parser = subparsers.add_parser("show", help="Detail for one host")
+    show_parser.add_argument("alias", nargs="?", help="SSH config host alias")
+
+    record_parser = subparsers.add_parser(
+        "record", help="Refresh the record from the live connection"
+    )
+    record_parser.add_argument("alias", nargs="?", help="SSH config host alias")
+
+    connect_parser = subparsers.add_parser(
+        "connect", help="Ensure a master connection, record, then attach"
+    )
+    connect_parser.add_argument("alias", nargs="?", help="SSH config host alias")
+    connect_parser.add_argument(
+        "--last",
+        action="store_true",
+        help="Attach directly to the last recorded node",
+    )
+
+    # Hidden completion helper (not shown in --help)
+    parser.add_argument("--_complete-hosts", action="store_true", help=argparse.SUPPRESS)
+
+    args = parser.parse_args()
+
+    if args._complete_hosts:
+        for alias in known_hosts():
+            print(alias)
+        return
+
+    if args.mode in (None, "list"):
+        list_hosts()
+    elif args.mode == "show":
+        show_host(resolve_alias(args.alias))
+    elif args.mode == "record":
+        if not record_session(resolve_alias(args.alias)):
+            sys.exit(1)
+    elif args.mode == "connect":
+        connect(resolve_alias(args.alias), args.last)
+
+
+if __name__ == "__main__":
+    main()

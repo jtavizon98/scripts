@@ -18,6 +18,16 @@ commands used by their desktop environment, such as `notify-send`, `dunstify`,
 
 ## Utilities
 
+- `ariadne`: Record which node a multiplexed SSH alias landed on and which tmux
+  sessions were left there, so an interrupted session can be found again. Hosts
+  are discovered from the SSH configuration. See the Ariadne section below.
+
+  ```bash
+  ariadne                            # overview of every known host
+  ariadne show lab-server            # where the last session was left
+  ariadne connect lab-server --last  # reattach to the recorded node
+  ```
+
 - `beam`: Convert a PDF into a PowerPoint presentation.
 
   ```bash
@@ -71,6 +81,50 @@ commands used by their desktop environment, such as `notify-send`, `dunstify`,
 - `uncertainty.py`: Python helpers for estimating statistical uncertainties.
 
 Run any utility with `--help` for its complete argument list.
+
+## Ariadne
+
+`ariadne` keeps the thread back to the host and node where work was left. It
+reuses an existing control master for its probes, so it never triggers an extra
+authentication prompt.
+
+The problem it solves is round-robin DNS. A shared login alias resolves to a
+different node on every connection, while tmux sessions and long-running jobs
+are node-local. Connection multiplexing pins the node only while the master
+lives, and powering off the laptop kills the master regardless of
+`ControlPersist`. Without a record, the next day's connection lands on an
+arbitrary node and the previous session is effectively lost.
+
+```bash
+ariadne                            # overview of every known host
+ariadne show lab-server            # where the last session was left
+ariadne record lab-server          # refresh the record before shutting down
+ariadne connect lab-server         # authenticate once, record, attach
+ariadne connect lab-server --last  # attach directly to the recorded node
+```
+
+Nothing is hardcoded. Hosts are discovered by reading `~/.ssh/config` and
+`/etc/ssh/ssh_config`, following `Include` directives, and a host is trackable
+when `ssh -G` reports a `ControlPath` for it. Aliases that come from `Match`
+patterns rather than literal `Host` lines cannot be enumerated, so any host that
+already has a record is listed too. `ARIADNE_HOST` sets an optional default
+alias for `show`, `record`, and `connect`.
+
+`show` and `list` read only the local log and check the control socket, so they
+work offline and never open a connection. Records are appended to
+`${XDG_STATE_HOME:-~/.local/state}/ariadne/<alias>.log` as timestamp, node, and
+comma-separated tmux session names.
+
+`connect --last` overrides only the hostname and keeps the alias, so `User`,
+`ProxyJump`, and the rest of its configuration still apply. Connecting to
+`user@node` directly would drop `ProxyJump` on gateway-protected hosts and
+hang.
+
+To enable Bash completion, source the completion file from your shell setup:
+
+```bash
+source ~/.scripts/completions/ariadne.bash
+```
 
 ## Tzync
 
