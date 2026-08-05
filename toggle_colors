@@ -25,6 +25,7 @@ FILES = {
     "dunst": HOME / ".config/dunst/dunstrc",
     "zathura": HOME / ".config/zathura/zathurarc",
     "tmux": HOME / ".config/tmux/tmux.conf",
+    # "qtile": HOME / ".config/qtile/config.py",
     "powermenu": Path(__file__).resolve().parent / "themes" / "powermenu-colors.rasi",
 }
 
@@ -32,6 +33,7 @@ THEMES = {
     "dark": {
         "gtk": "catppuccin-macchiato-pink-standard+default",
         "color_scheme": "prefer-dark",
+        # "cursor": "catppuccin-macchiato-dark-cursors",
         "notify": "Catppuccin Macchiato",
         "values": {
             "alacritty": ("catppuccin-mocha.toml", "opacity = 0.85"),
@@ -71,6 +73,7 @@ THEMES = {
     "light": {
         "gtk": "catppuccin-latte-pink-standard+default",
         "color_scheme": "default",
+        # "cursor": "catppuccin-latte-light-cursors",
         "notify": "Catppuccin Latte",
         "values": {
             "alacritty": ("catppuccin-latte.toml", "opacity = 0.85"),
@@ -194,6 +197,12 @@ def render_files(mode):
         rf"\g<1>{theme['values']['tmux'][0]}\2",
         "tmux theme",
     )
+    # rendered["qtile"] = replace_one(
+    #     rendered["qtile"],
+    #     r'^wl_xcursor_theme = "catppuccin-(?:latte-light|macchiato-dark)-cursors"$',
+    #     f'wl_xcursor_theme = "{theme["cursor"]}"',
+    #     "Qtile cursor theme",
+    # )
 
     frame, background, foreground, urgent = theme["dunst"]
     rendered["dunst"] = replace_one(
@@ -233,6 +242,8 @@ def render_gtk(path, theme_name):
     if not parser.has_section("Settings"):
         parser.add_section("Settings")
     parser.set("Settings", "gtk-theme-name", theme_name)
+    # parser.set("Settings", "gtk-cursor-theme-name", cursor_theme)
+    # parser.set("Settings", "gtk-cursor-theme-size", "24")
     with tempfile.SpooledTemporaryFile(mode="w+") as output:
         parser.write(output, space_around_delimiters=False)
         output.seek(0)
@@ -283,6 +294,14 @@ def main():
             ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", theme["gtk"]],
             check=True,
         )
+        # subprocess.run(
+        #     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme["cursor"]],
+        #     check=True,
+        # )
+        # subprocess.run(
+        #     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", "24"],
+        #     check=True,
+        # )
         subprocess.run(
             [
                 "gsettings",
