@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+
+# Report free resources on the E18 interactive nodes.
+#
+# Node choice must be made from measurement, not preference: a node's installed
+# RAM says nothing about what is free right now. Probes run in parallel and an
+# unreachable node is reported as such rather than stalling the table.
+#
+# Usage:
+#   e18nodes              # table of every node
+#   e18nodes -n 28        # also mark which nodes have >= 28 GB available
+
+set -uo pipefail
+
+# alias:net -- alias is the ssh config name, net the link speed from the spec sheet
+NODES=(apollon:10G themis:10G athena:1G perseus:1G hercules:1G ares:-)
+
+# apollon is reached through the `apo` alias; every other node's alias matches.
+alias_for() { [ "$1" = apollon ] && echo apo || echo "$1"; }
+
+need=0
+case "${1:-}" in
+    -n|--need) need=${2:-0} ;;
+    -h|--help) sed -n '3,12p' "$0" | sed 's/^# \?//'; exit 0 ;;
+esac
+
+probe() {
+    local node=$1 net=$2 out
+    out=$(timeout 25 ssh -o BatchMode=yes -o ConnectTimeout=10 "$(alias_for "$node")" \
+        'awk "/MemAvailable/{a=\$2} /MemTotal/{t=\$2} END{printf \"%d %d \", a/1048576, t/1048576}" /proc/meminfo
+         printf "%s %s %s" "$(cut -d" " -f1 /proc/loadavg)" "$(nproc)" "$(who | wc -l)"' 2>/dev/null)
+
+    if [ -z "$out" ]; then
+        printf '%-10s %-12s %-8s %-8s %-7s %-6s %s\n' "$node" "unreachable" "-" "-" "-" "$net" ""
+        return
+    fi
+
+    read -r avail total load threads users <<<"$out"
+    local mark=""
+    if [ "$need" -gt 0 ]; then
+        [ "$avail" -ge "$need" ] && mark="OK" || mark="too small"
+    fi
+    printf '%-10s %-12s %-8s %-8s %-7s %-6s %s\n' \
+        "$node" "${avail}/${total} GB" "$load" "$threads" "$users" "$net" "$mark"
+}
+
+printf '%-10s %-12s %-8s %-8s %-7s %-6s %s\n' NODE AVAIL/TOTAL LOAD1 THREADS USERS NET ""
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+for entry in "${NODES[@]}"; do
+    node=${entry%%:*}; net=${entry##*:}
+    probe "$node" "$net" > "$tmp/$node" &
+done
+wait
+
+for entry in "${NODES[@]}"; do
+    cat "$tmp/${entry%%:*}"
+done
+
+[ "$need" -gt 0 ] && printf '\nThreshold: >= %s GB available. ares is the login node -- never run compute there.\n' "$need"
+exit 0

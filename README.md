@@ -41,6 +41,15 @@ commands used by their desktop environment, such as `notify-send`, `dunstify`,
   compyltex --lua paper.tex
   ```
 
+- `e18nodes`: Report free memory, load and user count on the E18 interactive
+  nodes, so a node is chosen from measurement rather than habit. Probes run in
+  parallel and an unreachable node is reported instead of stalling the table.
+
+  ```bash
+  e18nodes            # table of every node
+  e18nodes -n 28      # mark which nodes have at least 28 GB available
+  ```
+
 - `hermes`: Mount and manage known SSHFS locations. Host aliases and remote
   paths are configured in `~/.config/hermes/config.json` (see
   `config.example.json` for the format). Bash completions are in
@@ -99,16 +108,26 @@ arbitrary node and the previous session is effectively lost.
 ariadne                            # overview of every known host
 ariadne show lab-server            # where the last session was left
 ariadne record lab-server          # refresh the record before shutting down
+ariadne record                     # sweep: record every host with a live master
+ariadne record all                 # the same sweep, spelled out
 ariadne connect lab-server         # authenticate once, record, attach
 ariadne connect lab-server --last  # attach directly to the recorded node
 ```
+
+A sweep only probes hosts that already have a live control master. Probing a
+host without one makes `ssh` open a fresh connection, which blocks on the TCP
+timeout for anything currently unreachable, so an unfiltered sweep would stall
+for minutes on a host that is merely away. Hosts without a live master are left
+untouched, keeping their previous record intact. The sweep exits non-zero when
+no host was live.
 
 Nothing is hardcoded. Hosts are discovered by reading `~/.ssh/config` and
 `/etc/ssh/ssh_config`, following `Include` directives, and a host is trackable
 when `ssh -G` reports a `ControlPath` for it. Aliases that come from `Match`
 patterns rather than literal `Host` lines cannot be enumerated, so any host that
 already has a record is listed too. `ARIADNE_HOST` sets an optional default
-alias for `show`, `record`, and `connect`.
+alias for `show` and `connect`; `record` ignores it, because a bare `record`
+sweeps every host and so already covers it.
 
 `show` and `list` read only the local log and check the control socket, so they
 work offline and never open a connection. Records are appended to

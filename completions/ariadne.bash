@@ -30,6 +30,8 @@ _ariadne() {
             options=""
             if [[ "$command" == "connect" ]]; then
                 options="--last"
+            elif [[ "$command" == "record" ]]; then
+                options="all"
             fi
             COMPREPLY=($(compgen -W "$options $hosts" -- "$cur"))
             ;;

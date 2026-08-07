@@ -197,6 +197,38 @@ def record_session(alias, quiet=False):
     return True
 
 
+def record_all():
+    """Record every host that already has a live master.
+
+    Only hosts with a live master are probed. Probing without one makes ssh open
+    a fresh connection, which blocks on the TCP timeout for anything currently
+    unreachable, so a sweep would stall for minutes on a host that is merely
+    away rather than reporting it as down.
+    """
+    hosts = known_hosts()
+    if not hosts:
+        print("No multiplexed hosts found in the SSH configuration.")
+        print("Add ControlMaster and ControlPath to a host to track it.")
+        return False
+
+    recorded = 0
+    for alias in hosts:
+        if not master_running(alias, pinned_option(alias)):
+            continue
+        if record_session(alias):
+            recorded += 1
+
+    if not recorded:
+        print(
+            f"No live connections among {len(hosts)} known hosts "
+            "(run: ariadne connect <alias>)",
+            file=sys.stderr,
+        )
+        return False
+    print(f"Recorded {recorded} of {len(hosts)} known hosts.")
+    return True
+
+
 def show_host(alias):
     record = last_record(alias)
     state = "up" if master_running(alias, pinned_option(alias)) else "down"
@@ -286,9 +318,14 @@ def main():
     show_parser.add_argument("alias", nargs="?", help="SSH config host alias")
 
     record_parser = subparsers.add_parser(
-        "record", help="Refresh the record from the live connection"
+        "record",
+        help="Refresh the record from the live connection; no alias sweeps all",
     )
-    record_parser.add_argument("alias", nargs="?", help="SSH config host alias")
+    record_parser.add_argument(
+        "alias",
+        nargs="?",
+        help="SSH config host alias, or 'all'; omit to sweep every known host",
+    )
 
     connect_parser = subparsers.add_parser(
         "connect", help="Ensure a master connection, record, then attach"
@@ -315,7 +352,13 @@ def main():
     elif args.mode == "show":
         show_host(resolve_alias(args.alias))
     elif args.mode == "record":
-        if not record_session(resolve_alias(args.alias)):
+        # A bare `record` sweeps rather than falling back to ARIADNE_HOST: the
+        # sweep already covers that host. `all` is a sentinel, not an alias.
+        if args.alias in (None, "all"):
+            ok = record_all()
+        else:
+            ok = record_session(args.alias)
+        if not ok:
             sys.exit(1)
     elif args.mode == "connect":
         connect(resolve_alias(args.alias), args.last)
