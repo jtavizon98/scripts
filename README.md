@@ -80,8 +80,12 @@ commands used by their desktop environment, such as `notify-send`, `dunstify`,
   `swappy`.
 - `suspend`: Lock the screen, pause media, mute audio, and suspend the system.
 - `toggle-touchpad.py`: Toggle the touchpad on X11 or Wayland.
-- `toggle_colors`: Switch the configured desktop theme between light and dark.
-  All file paths are relative to `$HOME`.
+- `toggle_colors [dark|light]`: Switch the desktop between Catppuccin Macchiato
+  (Mocha for terminals, deliberately) and Latte, or apply one mode. It writes only untracked theme files that the
+  tracked configs include (listed in the dotfiles README), plus the generated
+  `themes/powermenu-colors.rasi`; run `toggle_colors dark` once on a new
+  machine. Applications with native terminal or system-theme detection are
+  intentionally not managed by this script.
 - `tzync`: Copy or synchronize explicitly configured local directories to an
   rclone remote. Copying never deletes remote files; synchronization always
   shows a dry-run diff and requires interactive confirmation.

@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
+"""Switch the desktop between Catppuccin Macchiato (dark) and Latte (light).
+
+Tracked configs include small untracked theme files; this script only writes
+those, so toggling never dirties the dotfiles or this repository.
+
+    toggle_colors            switch to the other mode
+    toggle_colors dark       apply a mode (e.g. once on a new machine)
+"""
 
 import configparser
 import os
-import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -14,250 +20,151 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from notifylib import notify_send
 
 HOME = Path.home()
+CONFIG = HOME / ".config"
 STATE_FILE = HOME / ".cache/theme-mode"
-
-FILES = {
-    "alacritty": HOME / ".config/alacritty/alacritty.toml",
-    "rofi": HOME / ".config/rofi/config.rasi",
-    "nmdm": HOME / ".config/rofi/nmdm.rasi",
-    "nvim": HOME / ".config/nvim/lua/jtavizon/plugins/colorscheme.lua",
-    "hyprlock": HOME / ".config/hypr/hyprlock.conf",
-    "dunst": HOME / ".config/dunst/dunstrc",
-    "zathura": HOME / ".config/zathura/zathurarc",
-    "tmux": HOME / ".config/tmux/tmux.conf",
-    # "qtile": HOME / ".config/qtile/config.py",
-    "powermenu": Path(__file__).resolve().parent / "themes" / "powermenu-colors.rasi",
-}
+CURSOR_THEME = "catppuccin-macchiato-lavender-cursors"
+CURSOR_SIZE = "24"
 
 THEMES = {
     "dark": {
+        "flavour": "macchiato",
+        # Deliberate: terminals (Alacritty, tmux) stay on the darker Mocha in
+        # dark mode; the rest of the desktop uses Macchiato. Chosen 2026-12-14.
+        "terminal_flavour": "mocha",
         "gtk": "catppuccin-macchiato-pink-standard+default",
         "color_scheme": "prefer-dark",
-        # "cursor": "catppuccin-macchiato-dark-cursors",
         "notify": "Catppuccin Macchiato",
-        "values": {
-            "alacritty": ("catppuccin-mocha.toml", "opacity = 0.85"),
-            "rofi": ("catppuccin-macchiato",),
-            "nmdm": (
-                "#24273a",
-                "#24273a",
-                "#f5bde6",
-                "#24273a",
-                "#8aadf4",
-                "#cad3f5",
-                "#ed8796",
-                "#6e738d",
-            ),
-            "nvim": ('flavour = "mocha"',),
-            "hyprlock": ("macchiato.conf",),
-            "tmux": ("mocha",),
+        "zathura_recolor": True,
+        "nmdm": {
+            "bg-col": "#24273a",
+            "bg-col-light": "#24273a",
+            "border-col": "#f5bde6",
+            "selected-col": "#24273a",
+            "blue": "#8aadf4",
+            "fg-col": "#cad3f5",
+            "fg-col2": "#ed8796",
+            "grey": "#6e738d",
         },
-        "dunst": ("#CBA6F7", "#24273A", "#CAD3F5", "#F5A97F"),
-        "powermenu": """* {
-    base: #24273aff;
-    text: #cad3f5ff;
-    border: #f5bde6ff;
-    confirmation: #363a4fff;
-    confirmation-text: #cad3f5ff;
-    host: #8aadf4ff;
-    host-text: #181926ff;
-    uptime: #a6da95ff;
-    uptime-text: #181926ff;
-    option: #6e738dff;
-    option-text: #181926ff;
-    selection: #c6a0f6ff;
-    selected-text: #181926ff;
-}
-""",
+        # frame, background, foreground, critical frame
+        "dunst": ("#C6A0F6", "#24273A", "#CAD3F5", "#F5A97F"),
+        "powermenu": {
+            "base": "#24273aff",
+            "text": "#cad3f5ff",
+            "border": "#f5bde6ff",
+            "confirmation": "#363a4fff",
+            "confirmation-text": "#cad3f5ff",
+            "host": "#8aadf4ff",
+            "host-text": "#181926ff",
+            "uptime": "#a6da95ff",
+            "uptime-text": "#181926ff",
+            "option": "#6e738dff",
+            "option-text": "#181926ff",
+            "selection": "#c6a0f6ff",
+            "selected-text": "#181926ff",
+        },
     },
     "light": {
+        "flavour": "latte",
+        "terminal_flavour": "latte",
         "gtk": "catppuccin-latte-pink-standard+default",
         "color_scheme": "default",
-        # "cursor": "catppuccin-latte-light-cursors",
         "notify": "Catppuccin Latte",
-        "values": {
-            "alacritty": ("catppuccin-latte.toml", "opacity = 0.85"),
-            "rofi": ("catppuccin-latte",),
-            "nmdm": (
-                "#eff1f5",
-                "#eff1f5",
-                "#ea76cb",
-                "#eff1f5",
-                "#1e66f5",
-                "#4c4f69",
-                "#d20f39",
-                "#9ca0b0",
-            ),
-            "nvim": ('flavour = "latte"',),
-            "hyprlock": ("frappe.conf",),
-            "tmux": ("latte",),
+        "zathura_recolor": False,
+        "nmdm": {
+            "bg-col": "#eff1f5",
+            "bg-col-light": "#eff1f5",
+            "border-col": "#ea76cb",
+            "selected-col": "#eff1f5",
+            "blue": "#1e66f5",
+            "fg-col": "#4c4f69",
+            "fg-col2": "#d20f39",
+            "grey": "#9ca0b0",
         },
         "dunst": ("#8839EF", "#EFF1F5", "#4C4F69", "#FE640B"),
-        "powermenu": """* {
-    base: #eff1f5ff;
-    text: #4c4f69ff;
-    border: #ea76cbff;
-    confirmation: #ccd0daff;
-    confirmation-text: #4c4f69ff;
-    host: #1e66f5ff;
-    host-text: #eff1f5ff;
-    uptime: #40a02bff;
-    uptime-text: #eff1f5ff;
-    option: #9ca0b0ff;
-    option-text: #eff1f5ff;
-    selection: #8839efff;
-    selected-text: #eff1f5ff;
-}
-""",
+        "powermenu": {
+            "base": "#eff1f5ff",
+            "text": "#4c4f69ff",
+            "border": "#ea76cbff",
+            "confirmation": "#ccd0daff",
+            "confirmation-text": "#4c4f69ff",
+            "host": "#1e66f5ff",
+            "host-text": "#eff1f5ff",
+            "uptime": "#40a02bff",
+            "uptime-text": "#eff1f5ff",
+            "option": "#9ca0b0ff",
+            "option-text": "#eff1f5ff",
+            "selection": "#8839efff",
+            "selected-text": "#eff1f5ff",
+        },
     },
 }
 
 
-def replace_one(content, pattern, replacement, name):
-    content, count = re.subn(pattern, replacement, content, flags=re.MULTILINE)
-    if count != 1:
-        raise ValueError(f"expected one {name} setting, found {count}")
-    return content
+def rasi_variables(values):
+    body = "".join(f"    {name}: {value};\n" for name, value in values.items())
+    return f"* {{\n{body}}}\n"
 
 
-def replace_count(content, pattern, replacement, expected, name):
-    content, count = re.subn(pattern, replacement, content, flags=re.MULTILINE)
-    if count != expected:
-        raise ValueError(f"expected {expected} {name} settings, found {count}")
-    return content
-
-
-def render_files(mode):
-    theme = THEMES[mode]
-    rendered = {name: path.read_text() for name, path in FILES.items()}
-
-    active_imports = re.findall(
-        r'^\s*"~/\.config/alacritty/catppuccin-(?:mocha|latte)\.toml"$',
-        rendered["alacritty"],
-        flags=re.MULTILINE,
+def render_dunst(frame, background, foreground, critical_frame):
+    colours = f'    background = "{background}"\n    foreground = "{foreground}"\n'
+    return (
+        f'[global]\n    frame_color = "{frame}"\n\n'
+        f"[urgency_low]\n{colours}\n"
+        f"[urgency_normal]\n{colours}\n"
+        f'[urgency_critical]\n{colours}    frame_color = "{critical_frame}"\n'
     )
-    if len(active_imports) != 1:
-        raise ValueError(f"expected one active Alacritty theme, found {len(active_imports)}")
-    for flavour in ("mocha", "latte"):
-        active = flavour in theme["values"]["alacritty"][0]
-        line = f'"~/.config/alacritty/catppuccin-{flavour}.toml"'
-        rendered["alacritty"] = replace_one(
-            rendered["alacritty"],
-            rf'^\s*#?"~/\.config/alacritty/catppuccin-{flavour}\.toml"$',
-            line if active else f"#{line}",
-            f"Alacritty {flavour} import",
-        )
-    rendered["alacritty"] = replace_one(
-        rendered["alacritty"],
-        r"^opacity = [0-9.]+$",
-        theme["values"]["alacritty"][1],
-        "Alacritty opacity",
-    )
-    rendered["rofi"] = replace_one(
-        rendered["rofi"],
-        r'^@theme\s+"(?:\$HOME/\.local/share/rofi/themes/)?catppuccin-(?:latte|macchiato)(?:\.rasi)?"$',
-        f'@theme "{theme["values"]["rofi"][0]}"',
-        "Rofi theme",
-    )
-    nmdm_values = theme["values"]["nmdm"]
-    for setting, value in zip(
-        (
-            "bg-col",
-            "bg-col-light",
-            "border-col",
-            "selected-col",
-            "blue",
-            "fg-col",
-            "fg-col2",
-            "grey",
-        ),
-        nmdm_values,
-    ):
-        rendered["nmdm"] = replace_one(
-            rendered["nmdm"],
-            rf"^(    {setting}:)\s+#[0-9A-Fa-f]{{6}};$",
-            rf"\1 {value};",
-            f"NetworkManager Rofi {setting}",
-        )
-    rendered["nvim"] = replace_one(
-        rendered["nvim"], r'flavour = "(?:latte|mocha)"', theme["values"]["nvim"][0], "Neovim theme"
-    )
-    rendered["hyprlock"] = replace_one(
-        rendered["hyprlock"], r"(?:frappe|macchiato)\.conf", theme["values"]["hyprlock"][0], "Hyprlock theme"
-    )
-    rendered["zathura"] = replace_one(
-        rendered["zathura"],
-        r"^set recolor (?:true|false)$",
-        f'set recolor {"true" if mode == "dark" else "false"}',
-        "Zathura recolor",
-    )
-    rendered["tmux"] = replace_one(
-        rendered["tmux"],
-        r"^(set -g @catppuccin_flavor ')[a-z]+('.*)$",
-        rf"\g<1>{theme['values']['tmux'][0]}\2",
-        "tmux theme",
-    )
-    # rendered["qtile"] = replace_one(
-    #     rendered["qtile"],
-    #     r'^wl_xcursor_theme = "catppuccin-(?:latte-light|macchiato-dark)-cursors"$',
-    #     f'wl_xcursor_theme = "{theme["cursor"]}"',
-    #     "Qtile cursor theme",
-    # )
-
-    frame, background, foreground, urgent = theme["dunst"]
-    rendered["dunst"] = replace_one(
-        rendered["dunst"],
-        r'^    frame_color = "#(?:CBA6F7|8839EF)"$',
-        f'    frame_color = "{frame}"',
-        "Dunst frame",
-    )
-    rendered["dunst"] = replace_count(
-        rendered["dunst"],
-        r'^    background = "#[0-9A-Fa-f]{6}"$',
-        f'    background = "{background}"',
-        3,
-        "Dunst background",
-    )
-    rendered["dunst"] = replace_count(
-        rendered["dunst"],
-        r'^    foreground = "#[0-9A-Fa-f]{6}"$',
-        f'    foreground = "{foreground}"',
-        3,
-        "Dunst foreground",
-    )
-    rendered["dunst"] = replace_one(
-        rendered["dunst"],
-        r'^    frame_color = "#(?:F5A97F|FE640B)"$',
-        f'    frame_color = "{urgent}"',
-        "Dunst urgent frame",
-    )
-    rendered["powermenu"] = theme["powermenu"]
-    return rendered
 
 
 def render_gtk(path, theme_name):
+    """Keep any other settings in the file; set theme and cursor."""
     parser = configparser.ConfigParser()
+    parser.optionxform = str
     if path.exists():
         parser.read(path)
     if not parser.has_section("Settings"):
         parser.add_section("Settings")
     parser.set("Settings", "gtk-theme-name", theme_name)
-    # parser.set("Settings", "gtk-cursor-theme-name", cursor_theme)
-    # parser.set("Settings", "gtk-cursor-theme-size", "24")
+    parser.set("Settings", "gtk-cursor-theme-name", CURSOR_THEME)
+    parser.set("Settings", "gtk-cursor-theme-size", CURSOR_SIZE)
     with tempfile.SpooledTemporaryFile(mode="w+") as output:
         parser.write(output, space_around_delimiters=False)
         output.seek(0)
         return output.read().rstrip() + "\n"
 
 
+def render_files(mode):
+    """Return {path: content} for every generated theme file."""
+    theme = THEMES[mode]
+    flavour = theme["flavour"]
+    terminal_flavour = theme["terminal_flavour"]
+    gtk_paths = [CONFIG / "gtk-3.0/settings.ini", CONFIG / "gtk-4.0/settings.ini"]
+    files = {
+        CONFIG / "alacritty/theme.toml": (
+            CONFIG / f"alacritty/catppuccin-{terminal_flavour}.toml"
+        ).read_text(),
+        CONFIG / "rofi/theme.rasi": (
+            HOME / f".local/share/rofi/themes/catppuccin-{flavour}.rasi"
+        ).read_text(),
+        CONFIG / "rofi/nmdm-colors.rasi": rasi_variables(theme["nmdm"]),
+        CONFIG / "hypr/theme.conf": (CONFIG / f"hypr/{flavour}.conf").read_text(),
+        CONFIG / "zathura/theme": f"set recolor {str(theme['zathura_recolor']).lower()}\n",
+        CONFIG / "tmux/theme.conf": f"set -g @catppuccin_flavor '{terminal_flavour}'\n",
+        CONFIG / "dunst/dunstrc.d/90-theme.conf": render_dunst(*theme["dunst"]),
+        Path(__file__).resolve().parent / "themes/powermenu-colors.rasi": rasi_variables(
+            theme["powermenu"]
+        ),
+    }
+    for path in gtk_paths:
+        files[path] = render_gtk(path, theme["gtk"])
+    return files
+
+
 def atomic_write(path, content):
-    if path.is_symlink():
-        path = path.resolve()
+    """Replace path (a file, or a leftover symlink) with a regular file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        os.fchmod(fd, mode)
+        os.fchmod(fd, 0o644)
         with os.fdopen(fd, "w") as output:
             output.write(content)
         os.replace(temporary, path)
@@ -271,60 +178,45 @@ def current_mode():
         mode = STATE_FILE.read_text().strip()
         if mode in THEMES:
             return mode
-    return "light" if "catppuccin-latte" in FILES["rofi"].read_text() else "dark"
+    return "dark"
 
 
-def main():
-    target = "light" if current_mode() == "dark" else "dark"
+def apply(target):
     theme = THEMES[target]
-    rendered = render_files(target)
-    gtk_paths = [
-        HOME / ".config/gtk-3.0/settings.ini",
-        HOME / ".config/gtk-4.0/settings.ini",
-    ]
-    for path in gtk_paths:
-        rendered[str(path)] = render_gtk(path, theme["gtk"])
-
-    for name, content in rendered.items():
-        path = FILES[name] if name in FILES else Path(name)
+    for path, content in render_files(target).items():
         atomic_write(path, content)
 
     if shutil.which("gsettings"):
-        subprocess.run(
-            ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", theme["gtk"]],
-            check=True,
-        )
-        # subprocess.run(
-        #     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme["cursor"]],
-        #     check=True,
-        # )
-        # subprocess.run(
-        #     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", "24"],
-        #     check=True,
-        # )
-        subprocess.run(
-            [
-                "gsettings",
-                "set",
-                "org.gnome.desktop.interface",
-                "color-scheme",
-                theme["color_scheme"],
-            ],
-            check=True,
-        )
+        for key, value in (("gtk-theme", theme["gtk"]), ("color-scheme", theme["color_scheme"])):
+            subprocess.run(
+                ["gsettings", "set", "org.gnome.desktop.interface", key, value], check=True
+            )
     if shutil.which("dunstctl"):
         subprocess.run(["dunstctl", "reload"], check=False)
     if shutil.which("tmux"):
-        subprocess.run(["tmux", "source-file", str(FILES["tmux"])], check=False)
+        subprocess.run(
+            ["tmux", "source-file", str(CONFIG / "tmux/tmux.conf")],
+            check=False,
+            stderr=subprocess.DEVNULL,
+        )
 
     atomic_write(STATE_FILE, f"{target}\n")
     icon = "weather-clear" if target == "light" else "weather-clear-night"
     notify_send("toggle-colors", theme["notify"], icon=icon)
 
 
+def main(argv):
+    if len(argv) > 1 or (argv and argv[0] not in THEMES):
+        raise SystemExit(f"usage: toggle_colors [{'|'.join(THEMES)}]")
+    target = argv[0] if argv else ("light" if current_mode() == "dark" else "dark")
+    apply(target)
+
+
 if __name__ == "__main__":
     try:
-        main()
+        main(sys.argv[1:])
+    except SystemExit:
+        raise
     except Exception as error:
         notify_send(
             "toggle-colors",
